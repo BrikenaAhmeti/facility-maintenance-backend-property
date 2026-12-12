@@ -1,0 +1,19 @@
+{
+  "users": [
+    {
+      "name": "property",
+      "password_hash": "XoP/n2BOx+mMElIizNRz2qmBMpKlJwV2EEgFtbpNq5FlQClS",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    }
+  ],
+  "permissions": [
+    {
+      "user": "property",
+      "vhost": "/",
+      "configure": "^(events|events\\.property(\\.dead-letter)?)$",
+      "write": "^(events|amq\\.default|events\\.property(\\.dead-letter)?)$",
+      "read": "^(events|events\\.property(\\.dead-letter)?)$"
+    }
+  ]
+}
