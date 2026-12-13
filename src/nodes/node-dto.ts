@@ -65,6 +65,23 @@ export class UpdateNodeDto extends NodeFieldsDto {
   archivedAt?: string | null;
 }
 
+export class MoveNodeDto {
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsMongoId()
+  parentId!: string | null;
+}
+
+export class NodeCoverageDto {
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsBoolean()
+  covered!: boolean | null;
+}
+
+export class NodeUnitDto {
+  @IsBoolean()
+  isUnit!: boolean;
+}
+
 export class ListNodesDto {
   @Transform(trim)
   @ValidateIf((_, value: unknown) => value !== undefined)

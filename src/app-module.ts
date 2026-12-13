@@ -6,11 +6,18 @@ import { CatalogModels } from './catalog/catalog-models';
 import { ListCategoriesHandler, ListItemTypesHandler } from './catalog/catalog-queries';
 import { Database } from './database/database';
 import { HealthController } from './health/health-controller';
-import { CreateNodeHandler, UpdateNodeHandler } from './nodes/node-commands';
+import {
+  ArchiveNodeHandler,
+  CreateNodeHandler,
+  MoveNodeHandler,
+  UpdateNodeHandler,
+} from './nodes/node-commands';
 import { NodeController } from './nodes/node-controller';
+import { NodeEvents } from './nodes/node-events';
 import { NodeModel } from './nodes/node-model';
 import { GetNodeHandler, ListNodesHandler } from './nodes/node-queries';
 import { NodeTrees } from './nodes/node-tree';
+import { NodeWrites } from './nodes/node-writes';
 import { SharedModule } from './shared/shared-module';
 
 @Module({
@@ -26,8 +33,12 @@ import { SharedModule } from './shared/shared-module';
     UpdateItemTypeHandler,
     NodeModel,
     NodeTrees,
+    NodeWrites,
+    NodeEvents,
     CreateNodeHandler,
     UpdateNodeHandler,
+    MoveNodeHandler,
+    ArchiveNodeHandler,
     ListNodesHandler,
     GetNodeHandler,
   ],

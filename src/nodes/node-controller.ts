@@ -1,9 +1,34 @@
-import { Body, Controller, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { CurrentUser, Roles, type AuthenticatedUser } from '../shared/auth-decorators';
 import { nodeReaders, nodeWriters } from './node-access';
-import { CreateNodeCommand, UpdateNodeCommand } from './node-commands';
-import { CreateNodeDto, ListNodesDto, NodeParamsDto, UpdateNodeDto } from './node-dto';
+import {
+  ArchiveNodeCommand,
+  CreateNodeCommand,
+  MoveNodeCommand,
+  UpdateNodeCommand,
+} from './node-commands';
+import {
+  CreateNodeDto,
+  ListNodesDto,
+  MoveNodeDto,
+  NodeCoverageDto,
+  NodeParamsDto,
+  NodeUnitDto,
+  UpdateNodeDto,
+} from './node-dto';
 import { GetNodeQuery, ListNodesQuery } from './node-queries';
 
 @Roles(...nodeReaders)
@@ -30,6 +55,47 @@ export class NodeController {
     @Body() changes: UpdateNodeDto,
   ) {
     return this.commands.execute(new UpdateNodeCommand(user, id, changes));
+  }
+
+  @Patch(':id/move')
+  @Roles(...nodeWriters)
+  @Header('Cache-Control', 'no-store')
+  move(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() { id }: NodeParamsDto,
+    @Body() { parentId }: MoveNodeDto,
+  ) {
+    return this.commands.execute(new MoveNodeCommand(user, id, parentId));
+  }
+
+  @Patch(':id/coverage')
+  @Roles(...nodeWriters)
+  @Header('Cache-Control', 'no-store')
+  coverage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() { id }: NodeParamsDto,
+    @Body() changes: NodeCoverageDto,
+  ) {
+    return this.commands.execute(new UpdateNodeCommand(user, id, changes));
+  }
+
+  @Patch(':id/unit')
+  @Roles(...nodeWriters)
+  @Header('Cache-Control', 'no-store')
+  unit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() { id }: NodeParamsDto,
+    @Body() changes: NodeUnitDto,
+  ) {
+    return this.commands.execute(new UpdateNodeCommand(user, id, changes));
+  }
+
+  @Delete(':id')
+  @Roles(...nodeWriters)
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  archive(@CurrentUser() user: AuthenticatedUser, @Param() { id }: NodeParamsDto) {
+    return this.commands.execute(new ArchiveNodeCommand(user, id));
   }
 
   @Get()

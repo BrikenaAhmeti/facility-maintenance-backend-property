@@ -18,13 +18,22 @@ const buildTree = (records: NodeRecord[]): TreeNode[] => {
     else childrenByParent.set(record.parentId, [record]);
   }
 
-  const childrenOf = (parentId: string | null, inherited: boolean): TreeNode[] =>
+  const childrenOf = (
+    parentId: string | null,
+    inherited: boolean,
+    ancestors: string[],
+  ): TreeNode[] =>
     (childrenByParent.get(parentId) ?? []).map((record) => {
       const effectiveCovered = record.covered ?? inherited;
-      return { ...record, effectiveCovered, children: childrenOf(record.id, effectiveCovered) };
+      return {
+        ...record,
+        ancestors,
+        effectiveCovered,
+        children: childrenOf(record.id, effectiveCovered, [...ancestors, record.id]),
+      };
     });
 
-  return childrenOf(null, false);
+  return childrenOf(null, false, []);
 };
 
 export const visibleTree = (nodes: TreeNode[], units?: ReadonlySet<string>): TreeNode[] => {

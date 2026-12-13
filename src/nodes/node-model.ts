@@ -4,6 +4,12 @@ import { Database } from '../database/database';
 
 export const nodeTypes = ['location', 'building', 'floor', 'room', 'area', 'unit'] as const;
 
+export type PendingNodeChange = {
+  eventId: string;
+  occurredAt: Date;
+  kind: 'update' | 'move' | 'archive';
+};
+
 export type LayoutNode = {
   clientId: string;
   parentId: Types.ObjectId | null;
@@ -14,26 +20,42 @@ export type LayoutNode = {
   isUnit: boolean;
   covered: boolean | null;
   archivedAt: Date | null;
+  pendingChange?: PendingNodeChange;
 };
 
-export type NodeRecord = Omit<LayoutNode, 'parentId' | 'ancestors' | 'archivedAt'> & {
+export type NodeDocument = LayoutNode & { _id: Types.ObjectId };
+
+export type NodeRecord = Omit<
+  LayoutNode,
+  'parentId' | 'ancestors' | 'archivedAt' | 'pendingChange'
+> & {
   id: string;
   parentId: string | null;
   ancestors: string[];
   archivedAt: string | null;
 };
 
+const changeSchema = new Schema<PendingNodeChange>(
+  {
+    eventId: { type: String, required: true },
+    occurredAt: { type: Date, required: true },
+    kind: { type: String, required: true, enum: ['update', 'move', 'archive'] },
+  },
+  { _id: false },
+);
+
 const nodeSchema = new Schema<LayoutNode>(
   {
     clientId: { type: String, required: true, immutable: true },
-    parentId: { type: Schema.Types.ObjectId, default: null, immutable: true },
-    ancestors: { type: [Schema.Types.ObjectId], default: [], immutable: true },
+    parentId: { type: Schema.Types.ObjectId, default: null },
+    ancestors: { type: [Schema.Types.ObjectId], default: [] },
     type: { type: String, enum: nodeTypes, required: true },
     name: { type: String, required: true, trim: true },
     address: { type: String, default: null, trim: true },
     isUnit: { type: Boolean, required: true, default: false },
     covered: { type: Boolean, default: null },
     archivedAt: { type: Date, default: null },
+    pendingChange: changeSchema,
   },
   { autoCreate: false, autoIndex: false, versionKey: false },
 );
@@ -44,6 +66,7 @@ nodeSchema.index(
 );
 nodeSchema.index({ clientId: 1, archivedAt: 1 });
 nodeSchema.index({ clientId: 1, ancestors: 1 });
+nodeSchema.index({ 'pendingChange.occurredAt': 1 }, { sparse: true });
 
 export const nodeRecord = ({
   _id,
@@ -56,7 +79,7 @@ export const nodeRecord = ({
   address,
   isUnit,
   covered,
-}: LayoutNode & { _id: Types.ObjectId }): NodeRecord => ({
+}: NodeDocument): NodeRecord => ({
   id: _id.toHexString(),
   clientId,
   parentId: parentId?.toHexString() ?? null,

@@ -1,14 +1,19 @@
 import { SignJWT } from 'jose';
+import { Types } from 'mongoose';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { Database } from '../src/database/database';
 import { createApp } from '../src/main';
+import type { NodeChanged } from '../src/nodes/node-events';
 import { NodeModel, type NodeRecord } from '../src/nodes/node-model';
 import type { NodeDetail, TreeNode } from '../src/nodes/node-tree';
+import type { EventEnvelope, NewEvent } from '../src/shared/event';
+import { EventPublisher } from '../src/shared/event-publisher';
 
 test(
-  'layout nodes protect units, inherit coverage, and invalidate the client tree across instances',
+  'layout nodes protect units, invalidate cached trees, and publish subtree changes',
   { skip: process.env.E2E_USE_SERVICES !== 'true', timeout: 30_000 },
   async (context) => {
     const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -31,6 +36,25 @@ test(
     });
     const replica = await createApp({ logger: false });
     context.after(() => replica.close());
+
+    const published: EventEnvelope[] = [];
+    let brokerUnavailable = false;
+    let attempted: NewEvent | undefined;
+    const publish = async <T>(event: NewEvent<T>) => {
+      attempted = event;
+      if (brokerUnavailable) throw new Error('Broker unavailable');
+      const envelope = {
+        ...event,
+        eventId: event.eventId ?? randomUUID(),
+        occurredAt: event.occurredAt ?? new Date().toISOString(),
+        producer: 'property',
+      };
+      published.push(envelope);
+      return envelope;
+    };
+    context.mock.method(app.get(EventPublisher), 'publish', publish);
+    context.mock.method(replica.get(EventPublisher), 'publish', publish);
+
     await Promise.all([app.listen(0, '127.0.0.1'), replica.listen(0, '127.0.0.1')]);
     const writeUrl = (await app.getUrl()) + '/api/v1/nodes';
     const readUrl = (await replica.getUrl()) + '/api/v1/nodes';
@@ -154,5 +178,153 @@ test(
     assert.equal((await read('/' + firstRoom.id, member)).status, 404);
     await update(floor.id, { archivedAt: null });
     assert.equal((await tree(client))[0].children[0].id, floor.id);
+
+    await context.test(
+      'moves, updates, and archives a branch and publishes affected items',
+      async () => {
+        const annex = await create({ ...site, name: 'Annex', covered: false });
+        const patch = (id: string, action: string, changes: object, access = client) =>
+          write('PATCH', '/' + id + '/' + action, access, changes);
+        const cycle = await patch(root.id, 'move', { parentId: firstRoom.id });
+        assert.equal((await json<{ code: string }>(cycle, 422)).code, 'NODE_MOVE_CYCLE');
+        assert.equal(
+          (await patch(floor.id, 'move', { parentId: otherRoot.id }, platform)).status,
+          404,
+        );
+        assert.equal((await patch(floor.id, 'move', { parentId: annex.id }, member)).status, 403);
+        assert.equal((await patch(floor.id, 'move', {})).status, 400);
+        assert.equal((await patch(floor.id, 'move', { parentId: null })).status, 400);
+        assert.equal((await patch(floor.id, 'coverage', { covered: 'false' })).status, 400);
+        assert.equal((await patch(floor.id, 'unit', {})).status, 400);
+
+        const collidingFloor = await create({
+          parentId: annex.id,
+          type: 'floor',
+          name: floor.name,
+        });
+        const duplicateMove = await patch(floor.id, 'move', { parentId: annex.id });
+        assert.equal((await json<{ code: string }>(duplicateMove, 409)).code, 'NODE_NAME_IN_USE');
+        await update(collidingFloor.id, { name: 'First floor' });
+
+        const db = (await app.get(Database).connect()).getClient().db();
+        const items = db.collection<{ clientId: string; nodeId: Types.ObjectId }>('items');
+        const roomId = new Types.ObjectId(firstRoom.id);
+        const planted = await items.insertMany([
+          { clientId, nodeId: roomId },
+          { clientId, nodeId: new Types.ObjectId(commonArea.id) },
+          { clientId, nodeId: new Types.ObjectId(annex.id) },
+          { clientId: otherClientId, nodeId: roomId },
+        ]);
+        const changedItems = () => {
+          const event = published.at(-1);
+          assert.ok(event);
+          assert.equal(event.type, 'NodeChanged');
+          assert.equal(event.version, 1);
+          const data = event.data as NodeChanged;
+          assert.equal(data.clientId, clientId);
+          return data.items;
+        };
+        const changedRoom = () => {
+          const item = changedItems().find(
+            ({ itemId }) => itemId === planted.insertedIds[0].toHexString(),
+          );
+          assert.ok(item);
+          return item;
+        };
+
+        const moved = await json<NodeRecord>(
+          await patch(floor.id, 'move', { parentId: annex.id }),
+          200,
+        );
+        assert.deepEqual(moved.ancestors, [annex.id]);
+        const nodes = await app.get(NodeModel).get();
+        const savedRoom = await nodes.findById(roomId).lean();
+        const expectedAncestors = [annex.id, floor.id, firstUnit.id];
+        assert.deepEqual(
+          savedRoom?.ancestors.map((id) => id.toHexString()),
+          expectedAncestors,
+        );
+        const detail = await json<NodeDetail>(await read('/' + firstRoom.id, member), 200);
+        assert.deepEqual(
+          detail.path.map(({ id }) => id),
+          [...expectedAncestors, firstRoom.id],
+        );
+        assert.equal(detail.effectiveCovered, false);
+        assert.deepEqual(
+          changedItems()
+            .map(({ itemId }) => itemId)
+            .sort(),
+          [planted.insertedIds[0].toHexString(), planted.insertedIds[1].toHexString()].sort(),
+        );
+        assert.deepEqual(changedRoom().path, detail.path);
+        assert.equal(changedRoom().unitId, firstUnit.id);
+        assert.equal(changedRoom().effectiveCovered, false);
+
+        brokerUnavailable = true;
+        const delayed = await patch(floor.id, 'coverage', { covered: true });
+        assert.equal((await json<{ code: string }>(delayed, 503)).code, 'NODE_CHANGE_PENDING');
+        const pendingId = attempted?.eventId;
+        assert.ok(pendingId);
+        brokerUnavailable = false;
+        const leases = db.collection<{ _id: string }>('layout_node_leases');
+        for (let index = 0; index < 80; index += 1) {
+          if (
+            published.at(-1)?.eventId === pendingId &&
+            !(await leases.findOne({ _id: clientId }))
+          ) {
+            break;
+          }
+          await setTimeout(50);
+        }
+        assert.equal(published.at(-1)?.eventId, pendingId);
+        assert.equal(changedRoom().effectiveCovered, true);
+        await json<NodeRecord>(await patch(floor.id, 'coverage', { covered: null }), 200);
+        assert.equal(changedRoom().effectiveCovered, false);
+
+        await json<NodeRecord>(await patch(firstUnit.id, 'unit', { isUnit: false }), 200);
+        assert.equal(changedRoom().unitId, null);
+        await json<NodeRecord>(await patch(floor.id, 'unit', { isUnit: true }), 200);
+        assert.equal(changedRoom().unitId, floor.id);
+        assert.equal((await read('/' + firstRoom.id, member)).status, 404);
+
+        const archive = () =>
+          fetch(writeUrl + '/' + floor.id, {
+            method: 'DELETE',
+            headers: { authorization: 'Bearer ' + client },
+          });
+        assert.equal((await archive()).status, 204);
+        assert.equal((await read('/' + firstRoom.id, client)).status, 404);
+        const archived = await nodes.find({ clientId, ancestors: floor.id }).lean();
+        assert.equal(archived.length, 6);
+        assert.ok(archived.every(({ archivedAt }) => archivedAt !== null));
+        assert.equal(changedRoom().archivedAt, archived[0].archivedAt?.toISOString());
+        assert.ok(await items.findOne({ _id: planted.insertedIds[0] }));
+        const eventCount = published.length;
+        assert.equal((await archive()).status, 204);
+        assert.equal(published.length, eventCount);
+      },
+    );
+
+    await context.test('opposing moves across instances leave an acyclic tree', async () => {
+      const east = await create({ ...site, name: 'East building' });
+      const west = await create({ ...site, name: 'West building' });
+      const move = (url: string, id: string, parentId: string) =>
+        fetch(url + '/' + id + '/move', {
+          method: 'PATCH',
+          headers: { authorization: 'Bearer ' + client, 'content-type': 'application/json' },
+          body: JSON.stringify({ parentId }),
+        });
+      const responses = await Promise.all([
+        move(writeUrl, east.id, west.id),
+        move(readUrl, west.id, east.id),
+      ]);
+      const successful = responses.find(({ status }) => status === 200);
+      const rejected = responses.find(({ status }) => status === 409 || status === 422);
+      assert.ok(successful);
+      assert.ok(rejected);
+      const moved = await json<NodeRecord>(successful, 200);
+      const parent = (await tree(client)).find(({ id }) => id === moved.parentId);
+      assert.ok(parent?.children.some(({ id }) => id === moved.id));
+    });
   },
 );
