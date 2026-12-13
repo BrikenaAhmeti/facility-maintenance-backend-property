@@ -6,6 +6,7 @@
     "build": "tsc --project tsconfig.build.json",
     "start": "node dist/main.js",
     "events:replay": "npm run build && node dist/events-replay.js",
+    "seed": "npm run build && node dist/database/seed.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
