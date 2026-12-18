@@ -2,16 +2,16 @@ import { Injectable } from '@nestjs/common';
 import type { Model, Types } from 'mongoose';
 import { Database } from '../database/database';
 import { EventPublisher } from '../shared/event-publisher';
+import { nodeLocation } from './node-location';
 import {
   nodeRecord,
   type LayoutNode,
   type NodeDocument,
-  type NodeRecord,
   type PendingNodeChange,
 } from './node-model';
 import type { NodeDetail } from './node-tree';
 
-type ItemPlacement = { clientId: string; nodeId: Types.ObjectId };
+type ItemPlacement = { clientId: string; nodeId: Types.ObjectId; archivedAt?: Date | null };
 
 type ChangedItem = {
   itemId: string;
@@ -26,22 +26,6 @@ export type NodeChanged = {
   clientId: string;
   nodeId: string;
   items: ChangedItem[];
-};
-
-const itemLocation = (node: NodeRecord, records: ReadonlyMap<string, NodeRecord>) => {
-  const path: NodeDetail['path'] = [];
-  let effectiveCovered = false;
-  let unitId: string | null = null;
-  let archivedAt: string | null = null;
-  for (const id of [...node.ancestors, node.id]) {
-    const entry = records.get(id);
-    if (!entry) throw new Error('Incomplete layout path');
-    path.push({ id, name: entry.name, type: entry.type });
-    effectiveCovered = entry.covered ?? effectiveCovered;
-    if (entry.isUnit) unitId = id;
-    archivedAt = entry.archivedAt ?? archivedAt;
-  }
-  return { path, effectiveCovered, unitId, archivedAt };
 };
 
 @Injectable()
@@ -61,7 +45,10 @@ export class NodeEvents {
       .db()
       .collection<ItemPlacement>('items')
       .find({ clientId, nodeId: { $in: branch.map(({ _id }) => _id) } })
-      .project<Pick<ItemPlacement, 'nodeId'> & { _id: Types.ObjectId }>({ nodeId: 1 })
+      .project<Pick<ItemPlacement, 'nodeId' | 'archivedAt'> & { _id: Types.ObjectId }>({
+        nodeId: 1,
+        archivedAt: 1,
+      })
       .sort({ _id: 1 })
       .toArray();
     const parents = await nodes.find({ clientId, _id: { $in: ancestors } }).lean();
@@ -75,7 +62,13 @@ export class NodeEvents {
         const nodeId = item.nodeId.toHexString();
         const record = records.get(nodeId);
         if (!record) throw new Error('Missing item location');
-        return { itemId: item._id.toHexString(), nodeId, ...itemLocation(record, records) };
+        const location = nodeLocation(record, records);
+        return {
+          itemId: item._id.toHexString(),
+          nodeId,
+          ...location,
+          archivedAt: item.archivedAt?.toISOString() ?? location.archivedAt,
+        };
       }),
     };
     await this.publisher.publish({

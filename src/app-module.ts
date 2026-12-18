@@ -6,6 +6,11 @@ import { CatalogModels } from './catalog/catalog-models';
 import { ListCategoriesHandler, ListItemTypesHandler } from './catalog/catalog-queries';
 import { Database } from './database/database';
 import { HealthController } from './health/health-controller';
+import { CreateItemsHandler, UpdateItemHandler } from './items/item-commands';
+import { ItemController } from './items/item-controller';
+import { ItemEvents } from './items/item-events';
+import { ItemModel } from './items/item-model';
+import { GetItemHandler, ListNodeItemsHandler } from './items/item-queries';
 import {
   ArchiveNodeHandler,
   CreateNodeHandler,
@@ -22,7 +27,7 @@ import { SharedModule } from './shared/shared-module';
 
 @Module({
   imports: [SharedModule.forService('property')],
-  controllers: [HealthController, CatalogController, NodeController],
+  controllers: [HealthController, CatalogController, NodeController, ItemController],
   providers: [
     Database,
     CatalogModels,
@@ -41,6 +46,12 @@ import { SharedModule } from './shared/shared-module';
     ArchiveNodeHandler,
     ListNodesHandler,
     GetNodeHandler,
+    ItemModel,
+    ItemEvents,
+    CreateItemsHandler,
+    UpdateItemHandler,
+    ListNodeItemsHandler,
+    GetItemHandler,
   ],
 })
 export class AppModule {}

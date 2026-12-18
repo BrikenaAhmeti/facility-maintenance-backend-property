@@ -10,6 +10,7 @@ import {
 import { mongo, type Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { Database } from '../database/database';
+import { ItemEvents } from '../items/item-events';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
 import { writeNodeScope } from './node-access';
 import { NodeEvents } from './node-events';
@@ -49,6 +50,7 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly model: NodeModel,
     private readonly trees: NodeTrees,
     private readonly events: NodeEvents,
+    private readonly itemEvents: ItemEvents,
   ) {}
 
   onApplicationBootstrap() {
@@ -155,12 +157,21 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
   private async finishPending(nodes: Model<LayoutNode>, clientId: string) {
     const node = await nodes.findOne({ clientId, ...pending }).lean();
     if (node?.pendingChange) await this.complete(nodes, node, node.pendingChange);
+    if (!(await this.itemEvents.publishPending(clientId))) {
+      throw new ServiceUnavailableException({
+        code: 'ITEM_EVENT_PENDING',
+        message: 'An item change is queued for publication',
+      });
+    }
   }
 
   private async recover() {
     const nodes = await this.model.get();
-    const changes = await nodes.find(pending).select('clientId').limit(20).lean();
-    for (const clientId of new Set(changes.map((node) => node.clientId))) {
+    const [changes, itemClients] = await Promise.all([
+      nodes.find(pending).select('clientId').limit(20).lean(),
+      this.itemEvents.pendingClients(),
+    ]);
+    for (const clientId of new Set([...changes.map((node) => node.clientId), ...itemClients])) {
       if (!this.timer) break;
       await this.withLease(clientId, () => this.finishPending(nodes, clientId)).catch(
         (error: unknown) => {
