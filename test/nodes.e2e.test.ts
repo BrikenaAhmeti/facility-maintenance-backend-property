@@ -11,6 +11,7 @@ import { NodeModel, type NodeRecord } from '../src/nodes/node-model';
 import type { NodeDetail, TreeNode } from '../src/nodes/node-tree';
 import type { EventEnvelope, NewEvent } from '../src/shared/event';
 import { EventPublisher } from '../src/shared/event-publisher';
+import { WorkOrderProtections } from '../src/work-orders/work-order-protections';
 
 test(
   'layout nodes protect units, invalidate cached trees, and publish subtree changes',
@@ -173,6 +174,7 @@ test(
     await tree(platform, otherClientId);
     assert.equal(loadTree.mock.callCount(), refreshedCalls);
 
+    await app.get(WorkOrderProtections).setRebuildComplete(true);
     await update(floor.id, { archivedAt: new Date().toISOString() });
     assert.deepEqual((await tree(client))[0].children, []);
     assert.equal((await read('/' + firstRoom.id, member)).status, 404);

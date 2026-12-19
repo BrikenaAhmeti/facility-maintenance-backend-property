@@ -24,12 +24,16 @@ import { GetNodeHandler, ListNodesHandler } from './nodes/node-queries';
 import { NodeTrees } from './nodes/node-tree';
 import { NodeWrites } from './nodes/node-writes';
 import { SharedModule } from './shared/shared-module';
+import { WorkOrderProtectionConsumer } from './work-orders/work-order-protection-consumer';
+import { WorkOrderProtections } from './work-orders/work-order-protections';
 
 @Module({
   imports: [SharedModule.forService('property')],
   controllers: [HealthController, CatalogController, NodeController, ItemController],
   providers: [
     Database,
+    WorkOrderProtections,
+    WorkOrderProtectionConsumer,
     CatalogModels,
     CatalogCache,
     ListCategoriesHandler,

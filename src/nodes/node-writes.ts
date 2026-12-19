@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { Database } from '../database/database';
 import { ItemEvents } from '../items/item-events';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
+import { WorkOrderProtections } from '../work-orders/work-order-protections';
 import { writeNodeScope } from './node-access';
 import { NodeEvents } from './node-events';
 import {
@@ -51,6 +52,7 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly trees: NodeTrees,
     private readonly events: NodeEvents,
     private readonly itemEvents: ItemEvents,
+    private readonly protections: WorkOrderProtections,
   ) {}
 
   onApplicationBootstrap() {
@@ -102,6 +104,9 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     kind: PendingNodeChange['kind'] = 'update',
   ) {
     if (Object.values(fields).every((value) => value === undefined)) return nodeRecord(node);
+    if (fields.archivedAt) {
+      await this.protections.assertArchiveAllowed(nodes.collection.collectionName, node);
+    }
     const pendingChange = { eventId: randomUUID(), occurredAt: new Date(), kind };
     const updated = await nodes
       .findOneAndUpdate(
