@@ -16,22 +16,12 @@ const ownClient = (user: AuthenticatedUser, requested?: string): string => {
 
 export const readNodeScope = (user: AuthenticatedUser, requested?: string) => {
   if (platformRoles.some((role) => user.roles.includes(role))) {
-    return { clientId: requested, unitIds: undefined };
+    return { clientId: requested, isPlatform: true };
   }
   if (!clientRoles.some((role) => user.roles.includes(role))) {
     throw new ForbiddenException('Layout access required');
   }
-  const clientId = ownClient(user, requested);
-  if (user.roles.includes('client_admin') || user.roles.includes('client_technician')) {
-    return { clientId, unitIds: undefined };
-  }
-  const unitIds = Array.isArray(user.unitIds) ? user.unitIds : [];
-  return {
-    clientId,
-    unitIds: new Set(
-      unitIds.filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase()),
-    ),
-  };
+  return { clientId: ownClient(user, requested), isPlatform: false };
 };
 
 export const writeNodeScope = (user: AuthenticatedUser, requested?: string) => {

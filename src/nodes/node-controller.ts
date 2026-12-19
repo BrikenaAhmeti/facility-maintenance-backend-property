@@ -63,9 +63,9 @@ export class NodeController {
   move(
     @CurrentUser() user: AuthenticatedUser,
     @Param() { id }: NodeParamsDto,
-    @Body() { parentId }: MoveNodeDto,
+    @Body() { parentId, city, siteRef }: MoveNodeDto,
   ) {
-    return this.commands.execute(new MoveNodeCommand(user, id, parentId));
+    return this.commands.execute(new MoveNodeCommand(user, id, parentId, { city, siteRef }));
   }
 
   @Patch(':id/coverage')

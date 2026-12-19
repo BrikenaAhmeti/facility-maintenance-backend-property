@@ -12,6 +12,7 @@ import type { NodeDetail, TreeNode } from '../src/nodes/node-tree';
 import type { EventEnvelope, NewEvent } from '../src/shared/event';
 import { EventPublisher } from '../src/shared/event-publisher';
 import { WorkOrderProtections } from '../src/work-orders/work-order-protections';
+import { clientMember, clientPlan, paidSite, syncClient } from './client-snapshot-fixture';
 
 test(
   'layout nodes protect units, invalidate cached trees, and publish subtree changes',
@@ -62,15 +63,26 @@ test(
     const model = replica.get(NodeModel);
     const loadTree = context.mock.method(model, 'get', model.get.bind(model));
 
-    const token = (role: string, orgId: string | null, unitIds: string[] = []) =>
+    const admin = clientMember(randomUUID());
+    const residentId = randomUUID();
+    const plan = clientPlan(clientId, [
+      paidSite('10 Main Street'),
+      paidSite('12 Main Street'),
+      paidSite('14 Main Street'),
+      paidSite('16 Main Street'),
+    ]);
+    await syncClient(app, plan, [admin]);
+    await syncClient(app, clientPlan(otherClientId, [paidSite('10 Main Street')]), []);
+
+    const token = (role: string, orgId: string | null, unitIds: string[] = [], id = randomUUID()) =>
       new SignJWT({ roles: [role], orgId, unitIds })
         .setProtectedHeader({ alg: 'RS256' })
-        .setSubject(randomUUID())
+        .setSubject(id)
         .setExpirationTime('5m')
         .sign(privateKey);
     const [platform, client] = await Promise.all([
       token('platform_admin', null),
-      token('client_admin', clientId),
+      token('client_admin', clientId, [], admin.userId),
     ]);
 
     const write = (method: 'POST' | 'PATCH', path: string, access: string, body: object) =>
@@ -148,7 +160,11 @@ test(
     );
     assert.equal(fullFloor.children[1].children[0].effectiveCovered, false);
     const readCalls = loadTree.mock.callCount();
-    const member = await token('client_user', clientId, [firstUnit.id]);
+    await syncClient(app, { ...plan, membershipRevision: 2 }, [
+      admin,
+      clientMember(residentId, 'client_user', [firstUnit.id]),
+    ]);
+    const member = await token('client_user', clientId, [firstUnit.id], residentId);
     const memberTree = await tree(member);
     assert.equal(loadTree.mock.callCount(), readCalls);
     assert.deepEqual(
@@ -184,7 +200,7 @@ test(
     await context.test(
       'moves, updates, and archives a branch and publishes affected items',
       async () => {
-        const annex = await create({ ...site, name: 'Annex', covered: false });
+        const annex = await create({ ...site, name: 'Annex', address: '12 Main Street', covered: false });
         const patch = (id: string, action: string, changes: object, access = client) =>
           write('PATCH', '/' + id + '/' + action, access, changes);
         const cycle = await patch(root.id, 'move', { parentId: firstRoom.id });
@@ -271,14 +287,14 @@ test(
         const leases = db.collection<{ _id: string }>('layout_node_leases');
         for (let index = 0; index < 80; index += 1) {
           if (
-            published.at(-1)?.eventId === pendingId &&
+            published.some(({ eventId }) => eventId === pendingId) &&
             !(await leases.findOne({ _id: clientId }))
           ) {
             break;
           }
           await setTimeout(50);
         }
-        assert.equal(published.at(-1)?.eventId, pendingId);
+        assert.ok(published.some(({ eventId }) => eventId === pendingId));
         assert.equal(changedRoom().effectiveCovered, true);
         await json<NodeRecord>(await patch(floor.id, 'coverage', { covered: null }), 200);
         assert.equal(changedRoom().effectiveCovered, false);
@@ -308,8 +324,8 @@ test(
     );
 
     await context.test('opposing moves across instances leave an acyclic tree', async () => {
-      const east = await create({ ...site, name: 'East building' });
-      const west = await create({ ...site, name: 'West building' });
+      const east = await create({ ...site, name: 'East building', address: '14 Main Street' });
+      const west = await create({ ...site, name: 'West building', address: '16 Main Street' });
       const move = (url: string, id: string, parentId: string) =>
         fetch(url + '/' + id + '/move', {
           method: 'PATCH',

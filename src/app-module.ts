@@ -4,6 +4,7 @@ import { CreateItemTypeHandler, UpdateItemTypeHandler } from './catalog/catalog-
 import { CatalogController } from './catalog/catalog-controller';
 import { CatalogModels } from './catalog/catalog-models';
 import { ListCategoriesHandler, ListItemTypesHandler } from './catalog/catalog-queries';
+import { ClientSnapshots } from './clients/client-snapshots';
 import { Database } from './database/database';
 import { HealthController } from './health/health-controller';
 import { CreateItemsHandler, UpdateItemHandler } from './items/item-commands';
@@ -11,6 +12,7 @@ import { ItemController } from './items/item-controller';
 import { ItemEvents } from './items/item-events';
 import { ItemModel } from './items/item-model';
 import { GetItemHandler, ListNodeItemsHandler } from './items/item-queries';
+import { LayoutInventory } from './nodes/layout-inventory';
 import {
   ArchiveNodeHandler,
   CreateNodeHandler,
@@ -23,8 +25,8 @@ import { NodeModel } from './nodes/node-model';
 import { GetNodeHandler, ListNodesHandler } from './nodes/node-queries';
 import { NodeTrees } from './nodes/node-tree';
 import { NodeWrites } from './nodes/node-writes';
+import { PropertyEventConsumer } from './property-event-consumer';
 import { SharedModule } from './shared/shared-module';
-import { WorkOrderProtectionConsumer } from './work-orders/work-order-protection-consumer';
 import { WorkOrderProtections } from './work-orders/work-order-protections';
 
 @Module({
@@ -33,7 +35,8 @@ import { WorkOrderProtections } from './work-orders/work-order-protections';
   providers: [
     Database,
     WorkOrderProtections,
-    WorkOrderProtectionConsumer,
+    PropertyEventConsumer,
+    ClientSnapshots,
     CatalogModels,
     CatalogCache,
     ListCategoriesHandler,
@@ -44,6 +47,7 @@ import { WorkOrderProtections } from './work-orders/work-order-protections';
     NodeTrees,
     NodeWrites,
     NodeEvents,
+    LayoutInventory,
     CreateNodeHandler,
     UpdateNodeHandler,
     MoveNodeHandler,

@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Query, QueryBus, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
+import { ClientSnapshots, requireMember } from '../clients/client-snapshots';
 import { readNodeScope } from '../nodes/node-access';
 import { GetNodeQuery } from '../nodes/node-queries';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
@@ -46,10 +47,12 @@ export class GetItemHandler implements IQueryHandler<GetItemQuery> {
   constructor(
     private readonly model: ItemModel,
     private readonly queries: QueryBus,
+    private readonly snapshots: ClientSnapshots,
   ) {}
 
   async execute({ user, key }: GetItemQuery) {
-    const { clientId } = readNodeScope(user);
+    const { clientId, isPlatform } = readNodeScope(user);
+    if (clientId && !isPlatform) requireMember((await this.snapshots.read(clientId))?.access, user);
     const items = await this.model.get();
     const query = 'id' in key ? { _id: key.id, ...identifiedItems } : key;
     const item = await items

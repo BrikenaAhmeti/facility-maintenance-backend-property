@@ -6,21 +6,11 @@ import { test } from 'node:test';
 import { Database } from '../src/database/database';
 import { createApp } from '../src/main';
 import { NodeModel, type NodeRecord } from '../src/nodes/node-model';
-import type { EventEnvelope } from '../src/shared/event';
-import { RabbitMqClient } from '../src/shared/rabbitmq-client';
-import { RedisClient } from '../src/shared/redis-client';
-import { WorkOrderProtectionConsumer } from '../src/work-orders/work-order-protection-consumer';
+import { EventPublisher } from '../src/shared/event-publisher';
+import type { NewEvent } from '../src/shared/event';
+import { workOrderProtectionSubscription } from '../src/work-orders/work-order-protection-consumer';
 import { WorkOrderProtections } from '../src/work-orders/work-order-protections';
-
-class TestProtectionConsumer extends WorkOrderProtectionConsumer {
-  handle(event: EventEnvelope) {
-    const subscription = this.subscriptions.find(
-      ({ type, version }) => type === event.type && version === event.version,
-    );
-    assert.ok(subscription);
-    return subscription.handle(event);
-  }
-}
+import { clientMember, clientPlan, paidSite, syncClient } from './client-snapshot-fixture';
 
 test(
   'archive guards follow moved nodes and keep each ticket protected until its latest revision clears it',
@@ -36,6 +26,12 @@ test(
     process.env.MONGO_URL = mongoUrl.href;
 
     const app = await createApp({ logger: false });
+    context.mock.method(app.get(EventPublisher), 'publish', async <T>(event: NewEvent<T>) => ({
+      ...event,
+      eventId: event.eventId ?? randomUUID(),
+      occurredAt: event.occurredAt ?? new Date().toISOString(),
+      producer: 'property',
+    }));
     const database = app.get(Database);
     context.after(async () => {
       try {
@@ -46,18 +42,19 @@ test(
     });
     await app.listen(0, '127.0.0.1');
     const base = (await app.getUrl()) + '/api/v1/nodes';
+    const userId = randomUUID();
+    await syncClient(
+      app,
+      clientPlan(clientId, [paidSite('12 Main Street'), paidSite('14 Main Street')]),
+      [clientMember(userId)],
+    );
     const token = await new SignJWT({ roles: ['client_admin'], orgId: clientId })
       .setProtectedHeader({ alg: 'RS256' })
-      .setSubject(randomUUID())
+      .setSubject(userId)
       .setExpirationTime('5m')
       .sign(privateKey);
     const protections = app.get(WorkOrderProtections);
-    const consumer = new TestProtectionConsumer(
-      app.get(RabbitMqClient),
-      app.get(RedisClient),
-      'property',
-      protections,
-    );
+    const consumer = workOrderProtectionSubscription(protections);
     const request = (method: string, path: string, body?: object) =>
       fetch(base + path, {
         method,

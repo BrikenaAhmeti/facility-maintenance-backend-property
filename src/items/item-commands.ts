@@ -2,13 +2,14 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { Types, type Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
-import { CatalogModels } from '../catalog/catalog-models';
+import { CatalogModels, registeredAcItemTypeId } from '../catalog/catalog-models';
+import { ClientSnapshots, requirePaidPlan } from '../clients/client-snapshots';
+import { LayoutInventory } from '../nodes/layout-inventory';
 import { writeNodeScope } from '../nodes/node-access';
-import { readNodeLocation } from '../nodes/node-location';
 import { NodeWrites } from '../nodes/node-writes';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
 import type { CreateItemsDto } from './item-dto';
-import { ItemEvents, itemEventData, pendingItemEvent } from './item-events';
+import { ItemEvents, pendingItemEvent } from './item-events';
 import {
   identifiedItems,
   ItemModel,
@@ -56,22 +57,34 @@ export class CreateItemsHandler implements ICommandHandler<CreateItemsCommand> {
     private readonly model: ItemModel,
     private readonly catalog: CatalogModels,
     private readonly events: ItemEvents,
+    private readonly snapshots: ClientSnapshots,
+    private readonly inventory: LayoutInventory,
   ) {}
 
   execute({ user, nodeId, input }: CreateItemsCommand) {
-    return this.writes.forNode(user, nodeId, async (nodes, node) => {
-      const location = await readNodeLocation(nodes, node);
+    return this.writes.forNode(user, nodeId, async (_, node) => {
+      const id = node._id.toHexString();
+      const layout = await this.inventory.read(node.clientId);
+      const location = layout.location(id);
       if (location.archivedAt) throw new NotFoundException('Layout node not found');
+      const plan = requirePaidPlan((await this.snapshots.read(node.clientId)) ?? {});
+      layout.assertPlacement(id);
       const { itemTypes } = await this.catalog.get();
       const itemType = await itemTypes
         .findOne({ _id: input.itemTypeId, clientId: { $in: [null, node.clientId] }, active: true })
         .lean();
       if (!itemType) throw new NotFoundException('Active item type not found');
-      if (itemType.clientId !== null && (user.mode !== 'self' || user.orgId !== node.clientId)) {
+      if (
+        itemType.clientId !== null &&
+        (plan.mode !== 'self' || user.mode !== 'self' || user.orgId !== node.clientId)
+      ) {
         throw new ForbiddenException({
           code: 'CATALOG_CUSTOM_NOT_ALLOWED',
           message: 'Custom item types require a self-managed client',
         });
+      }
+      if (itemType._id.toHexString() === registeredAcItemTypeId) {
+        layout.assertLimits(layout.withAirConditioners(id, input.quantity));
       }
 
       const items = await this.model.get();
@@ -94,7 +107,9 @@ export class CreateItemsHandler implements ICommandHandler<CreateItemsCommand> {
           ...item,
           pendingEvent: pendingItemEvent(
             'ItemCreated',
-            itemEventData(item, itemType.category, location),
+            item,
+            itemType.category,
+            location,
           ),
         };
       });
@@ -124,6 +139,7 @@ export class UpdateItemHandler implements ICommandHandler<UpdateItemCommand> {
     private readonly catalog: CatalogModels,
     private readonly writes: NodeWrites,
     private readonly events: ItemEvents,
+    private readonly inventory: LayoutInventory,
   ) {}
 
   async execute({ user, id, change }: UpdateItemCommand) {
@@ -134,7 +150,7 @@ export class UpdateItemHandler implements ICommandHandler<UpdateItemCommand> {
       .lean();
     if (!item) throw new NotFoundException('Item not found');
 
-    return this.writes.forNode(user, item.nodeId.toHexString(), async (nodes, node) => {
+    return this.writes.forNode(user, item.nodeId.toHexString(), async (_, node) => {
       const filter = { _id: item._id, clientId: node.clientId, nodeId: node._id };
       const current = await items.findOne(filter).lean();
       if (!current || (current.archivedAt && change.type === 'rename')) {
@@ -142,7 +158,7 @@ export class UpdateItemHandler implements ICommandHandler<UpdateItemCommand> {
       }
       if (current.archivedAt) return;
 
-      const location = await readNodeLocation(nodes, node);
+      const location = (await this.inventory.read(node.clientId)).location(node._id.toHexString());
       if (location.archivedAt) throw new NotFoundException('Item not found');
       if (change.type === 'rename' && change.name === current.name) return itemRecord(current);
       const { itemTypes } = await this.catalog.get();
@@ -154,7 +170,9 @@ export class UpdateItemHandler implements ICommandHandler<UpdateItemCommand> {
       const updated = { ...current, ...fields };
       const pendingEvent = pendingItemEvent(
         archived ? 'ItemRemoved' : 'ItemUpdated',
-        itemEventData(updated, itemType.category, location),
+        updated,
+        itemType.category,
+        location,
       );
       const result = await items.updateOne(
         { ...filter, archivedAt: null },

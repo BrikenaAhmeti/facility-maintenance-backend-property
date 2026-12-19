@@ -16,11 +16,19 @@ export type ItemEventData = {
   locationPath: NodeDetail['path'];
 };
 
+export type ItemSnapshot = ItemEventData & {
+  itemTypeId: string;
+  siteRef: string | null;
+  city: string | null;
+  archivedAt: string | null;
+};
+
 export type PendingItemEvent = {
   eventId: string;
   occurredAt: Date;
   type: (typeof itemEventTypes)[number];
   data: ItemEventData;
+  snapshot?: ItemSnapshot;
 };
 
 export type Item = {
@@ -45,6 +53,7 @@ const pendingEventSchema = new Schema<PendingItemEvent>(
     occurredAt: { type: Date, required: true },
     type: { type: String, required: true, enum: itemEventTypes },
     data: { type: Schema.Types.Mixed, required: true },
+    snapshot: Schema.Types.Mixed,
   },
   { _id: false },
 );

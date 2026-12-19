@@ -3,11 +3,12 @@ import { Schema, type Model, type Types } from 'mongoose';
 import { Database } from '../database/database';
 
 export const nodeTypes = ['location', 'building', 'floor', 'room', 'area', 'unit'] as const;
+export const siteBindings = ['bound', 'ambiguous', 'unmatched'] as const;
 
 export type PendingNodeChange = {
   eventId: string;
   occurredAt: Date;
-  kind: 'update' | 'move' | 'archive';
+  kind: 'create' | 'update' | 'move' | 'archive';
 };
 
 export type LayoutNode = {
@@ -17,6 +18,9 @@ export type LayoutNode = {
   type: (typeof nodeTypes)[number];
   name: string;
   address: string | null;
+  siteRef: string | null;
+  city: string | null;
+  siteBinding: (typeof siteBindings)[number] | null;
   isUnit: boolean;
   covered: boolean | null;
   archivedAt: Date | null;
@@ -39,7 +43,7 @@ const changeSchema = new Schema<PendingNodeChange>(
   {
     eventId: { type: String, required: true },
     occurredAt: { type: Date, required: true },
-    kind: { type: String, required: true, enum: ['update', 'move', 'archive'] },
+    kind: { type: String, required: true, enum: ['create', 'update', 'move', 'archive'] },
   },
   { _id: false },
 );
@@ -52,6 +56,9 @@ const nodeSchema = new Schema<LayoutNode>(
     type: { type: String, enum: nodeTypes, required: true },
     name: { type: String, required: true, trim: true },
     address: { type: String, default: null, trim: true },
+    siteRef: { type: String, default: null },
+    city: { type: String, default: null, trim: true },
+    siteBinding: { type: String, default: null, enum: siteBindings },
     isUnit: { type: Boolean, required: true, default: false },
     covered: { type: Boolean, default: null },
     archivedAt: { type: Date, default: null },
@@ -65,6 +72,13 @@ nodeSchema.index(
   { unique: true, collation: { locale: 'en', strength: 2, normalization: true } },
 );
 nodeSchema.index({ clientId: 1, archivedAt: 1 });
+nodeSchema.index(
+  { clientId: 1, siteRef: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { parentId: null, archivedAt: null, siteRef: { $type: 'string' } },
+  },
+);
 nodeSchema.index({ clientId: 1, ancestors: 1 });
 nodeSchema.index({ 'pendingChange.occurredAt': 1 }, { sparse: true });
 
@@ -77,6 +91,9 @@ export const nodeRecord = ({
   type,
   name,
   address,
+  siteRef,
+  city,
+  siteBinding,
   isUnit,
   covered,
 }: NodeDocument): NodeRecord => ({
@@ -87,6 +104,9 @@ export const nodeRecord = ({
   type,
   name,
   address,
+  siteRef: siteRef ?? null,
+  city: city ?? null,
+  siteBinding: siteBinding ?? null,
   isUnit,
   covered,
   archivedAt: archivedAt?.toISOString() ?? null,

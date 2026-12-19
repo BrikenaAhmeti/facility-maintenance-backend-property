@@ -7,12 +7,15 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { mongo, type Model } from 'mongoose';
+import { mongo, Types, type Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
+import type { ClientAccessSnapshot, ClientPlanSnapshot } from '../clients/client-snapshot-data';
+import { ClientSnapshots, requireMember, requirePaidPlan, type PlanChange } from '../clients/client-snapshots';
 import { Database } from '../database/database';
 import { ItemEvents } from '../items/item-events';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
 import { WorkOrderProtections } from '../work-orders/work-order-protections';
+import { LayoutInventory } from './layout-inventory';
 import { writeNodeScope } from './node-access';
 import { NodeEvents } from './node-events';
 import {
@@ -22,6 +25,7 @@ import {
   type NodeDocument,
   type PendingNodeChange,
 } from './node-model';
+import { backfillSites, bindSite, clearedSite, siteInUse, type SiteInput } from './node-site';
 import { NodeTrees } from './node-tree';
 
 type NodeFields = Partial<Omit<LayoutNode, 'clientId' | 'pendingChange'>>;
@@ -32,6 +36,7 @@ const pending = { 'pendingChange.occurredAt': { $exists: true } };
 
 export const nodeWriteError = (error: unknown): never => {
   if (error instanceof mongo.MongoServerError && error.code === 11000) {
+    if (error.message.includes('clientId_1_siteRef_1')) throw siteInUse();
     throw new ConflictException({
       code: 'NODE_NAME_IN_USE',
       message: 'A node with this name already exists under the same parent',
@@ -53,6 +58,8 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly events: NodeEvents,
     private readonly itemEvents: ItemEvents,
     private readonly protections: WorkOrderProtections,
+    private readonly snapshots: ClientSnapshots,
+    private readonly inventory: LayoutInventory,
   ) {}
 
   onApplicationBootstrap() {
@@ -83,7 +90,8 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     id: string,
     write: (nodes: Model<LayoutNode>, node: NodeDocument) => Promise<T>,
   ) {
-    let clientId = writeNodeScope(user);
+    const ownClient = writeNodeScope(user);
+    let clientId = ownClient;
     if (!clientId) {
       const nodes = await this.model.get();
       clientId = (await nodes.findById(id).select('clientId').lean())?.clientId;
@@ -93,8 +101,32 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     return this.forClient(clientId, async (nodes) => {
       const node = await nodes.findOne({ _id: id, clientId }).lean();
       if (!node) throw new NotFoundException('Layout node not found');
+      if (ownClient) requireMember((await this.snapshots.read(ownClient))?.access, user);
       return write(nodes, node);
     });
+  }
+
+  async create(
+    nodes: Model<LayoutNode>,
+    user: AuthenticatedUser,
+    fields: Omit<LayoutNode, 'pendingChange' | 'siteRef' | 'city' | 'siteBinding'>,
+    site: SiteInput,
+  ) {
+    const { clientId } = fields;
+    const state = await this.snapshots.read(clientId);
+    if (writeNodeScope(user)) requireMember(state?.access, user);
+    const plan = requirePaidPlan(state ?? {});
+    const current = await this.inventory.read(clientId);
+    const node = { ...fields, ...clearedSite, _id: new Types.ObjectId() };
+    const bound = { ...node, ...bindSite(node, site, current.rows, plan.sites) };
+    const next = current.withNode(bound);
+    next.assertPlacement(bound._id.toHexString(), fields.covered === true);
+    current.assertLimits(next);
+
+    const pendingChange = this.change('create');
+    const created = await nodes.create({ ...bound, pendingChange }).catch(nodeWriteError);
+    await this.complete(nodes, created, pendingChange);
+    return nodeRecord(created);
   }
 
   async update(
@@ -102,16 +134,37 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     node: NodeDocument,
     fields: NodeFields,
     kind: PendingNodeChange['kind'] = 'update',
+    site: SiteInput = {},
   ) {
-    if (Object.values(fields).every((value) => value === undefined)) return nodeRecord(node);
+    const updates: NodeFields = Object.fromEntries(
+      Object.entries(fields).filter(([, value]) => value !== undefined),
+    );
+    if (!Object.keys(updates).length && !site.siteRef && !site.city) return nodeRecord(node);
     if (fields.archivedAt) {
       await this.protections.assertArchiveAllowed(nodes.collection.collectionName, node);
+    } else {
+      const next = { ...node, ...updates };
+      const siteChanged = fields.parentId !== undefined || (!next.parentId && fields.address !== undefined) || site.siteRef || site.city;
+      const placementChanged =
+        siteChanged || fields.covered !== undefined || fields.isUnit !== undefined ||
+        fields.type !== undefined || fields.archivedAt === null;
+      if (placementChanged && !next.archivedAt) {
+        const state = await this.snapshots.read(node.clientId);
+        const plan = requirePaidPlan(state ?? {});
+        const current = await this.inventory.read(node.clientId);
+        if (siteChanged || !next.parentId) {
+          Object.assign(updates, bindSite(next, site, current.rows, plan.sites));
+        }
+        const layout = current.withNode({ ...node, ...updates });
+        layout.assertPlacement(node._id.toHexString(), fields.covered === true);
+        current.assertLimits(layout);
+      }
     }
-    const pendingChange = { eventId: randomUUID(), occurredAt: new Date(), kind };
+    const pendingChange = this.change(kind);
     const updated = await nodes
       .findOneAndUpdate(
         { _id: node._id, clientId: node.clientId },
-        { $set: { ...fields, pendingChange } },
+        { $set: { ...updates, pendingChange } },
         { returnDocument: 'after', runValidators: true },
       )
       .lean()
@@ -120,6 +173,21 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     if (!updated) throw new NotFoundException('Layout node not found');
     await this.complete(nodes, updated, pendingChange);
     return nodeRecord(updated);
+  }
+
+  syncAccess(access: ClientAccessSnapshot) {
+    return this.withLease(access.orgId, () => this.snapshots.saveAccess(access));
+  }
+
+  syncPlan(plan: ClientPlanSnapshot, change: PlanChange) {
+    return this.forClient(plan.orgId, async (nodes) => {
+      await this.snapshots.savePlan(plan, change);
+      await this.finishPlan(nodes, plan.orgId);
+    });
+  }
+
+  private change(kind: PendingNodeChange['kind']): PendingNodeChange {
+    return { eventId: randomUUID(), occurredAt: new Date(), kind };
   }
 
   private async complete(nodes: Model<LayoutNode>, node: NodeDocument, change: PendingNodeChange) {
@@ -145,7 +213,7 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
         await nodes.updateMany({ ...descendants, archivedAt: null }, { $set: { archivedAt } });
       }
       await this.trees.invalidate(clientId);
-      await this.events.changed(nodes, node, change);
+      await this.events.changed(clientId, change, node);
       await nodes.updateOne(
         { _id, 'pendingChange.eventId': change.eventId },
         { $unset: { pendingChange: '' } },
@@ -168,15 +236,32 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
         message: 'An item change is queued for publication',
       });
     }
+    await this.finishPlan(nodes, clientId);
+  }
+
+  private async finishPlan(nodes: Model<LayoutNode>, clientId: string) {
+    const state = await this.snapshots.read(clientId);
+    if (!state?.pendingPlan || !state.plan) return;
+    const rows = await nodes.find({ clientId, parentId: null, archivedAt: null }).lean();
+    const changes = backfillSites(rows, state.plan.sites);
+    if (changes.length) {
+      await nodes.bulkWrite(changes.map(({ node, fields }) => ({
+        updateOne: { filter: { _id: node._id, clientId }, update: { $set: fields } },
+      })));
+    }
+    await this.trees.invalidate(clientId);
+    await this.events.changed(clientId, state.pendingPlan);
+    await this.snapshots.finishPlan(clientId, state.pendingPlan.eventId);
   }
 
   private async recover() {
     const nodes = await this.model.get();
-    const [changes, itemClients] = await Promise.all([
+    const [changes, itemClients, planClients] = await Promise.all([
       nodes.find(pending).select('clientId').limit(20).lean(),
       this.itemEvents.pendingClients(),
+      this.snapshots.pendingClients(),
     ]);
-    for (const clientId of new Set([...changes.map((node) => node.clientId), ...itemClients])) {
+    for (const clientId of new Set([...changes.map((node) => node.clientId), ...itemClients, ...planClients])) {
       if (!this.timer) break;
       await this.withLease(clientId, () => this.finishPending(nodes, clientId)).catch(
         (error: unknown) => {

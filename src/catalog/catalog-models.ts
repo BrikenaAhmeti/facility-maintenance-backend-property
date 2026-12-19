@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Schema, type Model, type Types } from 'mongoose';
+import { createHash } from 'node:crypto';
 import { Database } from '../database/database';
 
 export type LocalizedName = { en: string; sq: string };
@@ -11,6 +12,11 @@ export type ItemType = {
   active: boolean;
 };
 export type ItemTypeRecord = ItemType & { id: string };
+
+export const catalogSeedId = (category: string, key: string) =>
+  createHash('sha256').update('property:catalog:' + category + ':' + key).digest('hex').slice(0, 24);
+
+export const registeredAcItemTypeId = catalogSeedId('hvac', 'air-conditioner');
 
 const nameSchema = new Schema<LocalizedName>(
   {

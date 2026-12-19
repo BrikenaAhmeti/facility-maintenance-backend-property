@@ -1,10 +1,9 @@
 import Redis from 'ioredis';
 import { Types } from 'mongoose';
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { CatalogCache } from '../catalog/catalog-cache';
-import { CatalogModels } from '../catalog/catalog-models';
+import { CatalogModels, catalogSeedId } from '../catalog/catalog-models';
 import { Database } from './database';
 
 const defaults = [
@@ -50,13 +49,6 @@ const defaults = [
   },
 ] as const;
 
-function seedId(category: string, key: string) {
-  const hex = createHash('sha256')
-    .update('property:catalog:' + category + ':' + key)
-    .digest('hex');
-  return new Types.ObjectId(hex.slice(0, 24));
-}
-
 export async function seedCatalog(catalog: CatalogModels, cache: CatalogCache) {
   const { categories, itemTypes } = await catalog.get();
   try {
@@ -69,7 +61,7 @@ export async function seedCatalog(catalog: CatalogModels, cache: CatalogCache) {
       defaults.flatMap(({ code: category, items }) =>
         items.map(([key, en, sq]) => ({
           updateOne: {
-            filter: { _id: seedId(category, key) },
+            filter: { _id: new Types.ObjectId(catalogSeedId(category, key)) },
             update: { $setOnInsert: { category, name: { en, sq }, clientId: null, active: true } },
             upsert: true,
           },

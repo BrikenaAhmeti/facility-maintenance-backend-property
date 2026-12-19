@@ -6,6 +6,7 @@ import {
   IsMongoId,
   IsOptional,
   IsString,
+  IsUUID,
   Length,
   ValidateIf,
 } from 'class-validator';
@@ -13,7 +14,19 @@ import { nodeTypes, type LayoutNode } from './node-model';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
-class NodeFieldsDto {
+class SiteDto {
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  siteRef?: string;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @Transform(trim)
+  @IsString()
+  @Length(1, 120)
+  city?: string;
+}
+
+class NodeFieldsDto extends SiteDto {
   @Transform(trim)
   @IsOptional()
   @IsString()
@@ -65,7 +78,7 @@ export class UpdateNodeDto extends NodeFieldsDto {
   archivedAt?: string | null;
 }
 
-export class MoveNodeDto {
+export class MoveNodeDto extends SiteDto {
   @ValidateIf((_, value: unknown) => value !== null)
   @IsMongoId()
   parentId!: string | null;

@@ -1,16 +1,25 @@
 import { Injectable } from '@nestjs/common';
+import type { ClientPlanSnapshot } from '../clients/client-snapshot-data';
+import { ClientSnapshots } from '../clients/client-snapshots';
 import { invalidateCache, readCached } from '../database/revision-cache';
 import { RedisClient } from '../shared/redis-client';
+import { nodeLocation, siteMap } from './node-location';
 import { NodeModel, nodeRecord, type NodeRecord } from './node-model';
 
-export type TreeNode = NodeRecord & { effectiveCovered: boolean; children: TreeNode[] };
+export type TreeNode = NodeRecord & {
+  effectiveCovered: boolean;
+  unitId: string | null;
+  children: TreeNode[];
+};
 export type NodeDetail = Omit<TreeNode, 'children'> & {
   path: Pick<NodeRecord, 'id' | 'name' | 'type'>[];
 };
 
 const treeNamespace = (clientId: string) => 'property:nodes:' + encodeURIComponent(clientId);
 
-const buildTree = (records: NodeRecord[]): TreeNode[] => {
+const buildTree = (records: NodeRecord[], plan?: ClientPlanSnapshot): TreeNode[] => {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const sites = siteMap(plan);
   const childrenByParent = new Map<string | null, NodeRecord[]>();
   for (const record of records) {
     const siblings = childrenByParent.get(record.parentId);
@@ -18,28 +27,26 @@ const buildTree = (records: NodeRecord[]): TreeNode[] => {
     else childrenByParent.set(record.parentId, [record]);
   }
 
-  const childrenOf = (
-    parentId: string | null,
-    inherited: boolean,
-    ancestors: string[],
-  ): TreeNode[] =>
+  const childrenOf = (parentId: string | null): TreeNode[] =>
     (childrenByParent.get(parentId) ?? []).map((record) => {
-      const effectiveCovered = record.covered ?? inherited;
+      const { effectiveCovered, unitId, siteRef, city } = nodeLocation(record, byId, plan, sites);
       return {
         ...record,
-        ancestors,
         effectiveCovered,
-        children: childrenOf(record.id, effectiveCovered, [...ancestors, record.id]),
+        siteRef,
+        city,
+        unitId,
+        children: childrenOf(record.id),
       };
     });
 
-  return childrenOf(null, false, []);
+  return childrenOf(null);
 };
 
 export const visibleTree = (nodes: TreeNode[], units?: ReadonlySet<string>): TreeNode[] => {
   if (!units) return nodes;
   return nodes
-    .filter((node) => !node.isUnit || units.has(node.id))
+    .filter((node) => node.unitId !== node.id || units.has(node.id))
     .map((node) => ({ ...node, children: visibleTree(node.children, units) }));
 };
 
@@ -57,16 +64,18 @@ export class NodeTrees {
   constructor(
     private readonly model: NodeModel,
     private readonly redis: RedisClient,
+    private readonly snapshots: ClientSnapshots,
   ) {}
 
-  read(clientId: string) {
-    return readCached(this.redis, treeNamespace(clientId), ['tree'], async () => {
+  async read(clientId: string) {
+    const plan = (await this.snapshots.read(clientId))?.plan;
+    return readCached(this.redis, treeNamespace(clientId), ['tree-v2', plan?.membershipRevision.toString() ?? null], async () => {
       const nodes = await this.model.get();
       const rows = await nodes
         .find({ clientId, archivedAt: null })
         .sort({ name: 1, _id: 1 })
         .lean();
-      return buildTree(rows.map(nodeRecord));
+      return buildTree(rows.map(nodeRecord), plan);
     });
   }
 

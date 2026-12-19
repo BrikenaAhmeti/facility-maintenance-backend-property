@@ -9,8 +9,8 @@ import type { AuthenticatedUser } from '../shared/auth-decorators';
 import { writeNodeScope } from './node-access';
 import type { CreateNodeDto, UpdateNodeDto } from './node-dto';
 import { nodeRecord, type LayoutNode, type NodeRecord } from './node-model';
-import { NodeTrees } from './node-tree';
-import { NodeWrites, nodeWriteError } from './node-writes';
+import type { SiteInput } from './node-site';
+import { NodeWrites } from './node-writes';
 
 const addressRequired = () =>
   new BadRequestException({
@@ -56,21 +56,17 @@ export class CreateNodeCommand extends Command<NodeRecord> {
 
 @CommandHandler(CreateNodeCommand)
 export class CreateNodeHandler implements ICommandHandler<CreateNodeCommand> {
-  constructor(
-    private readonly writes: NodeWrites,
-    private readonly trees: NodeTrees,
-  ) {}
+  constructor(private readonly writes: NodeWrites) {}
 
   async execute({ user, input }: CreateNodeCommand) {
     const clientId = writeNodeScope(user, input.clientId);
     if (!clientId) throw new BadRequestException('clientId is required');
-    const { name, type, address, parentId, isUnit, covered } = input;
-    if (!parentId && !address) throw addressRequired();
+    const { name, type, address, parentId, isUnit, covered, city, siteRef } = input;
+    if (!parentId && !address && !siteRef) throw addressRequired();
 
     return this.writes.forClient(clientId, async (nodes) => {
       const parent = await findParent(nodes, clientId, parentId);
-      const created = await nodes
-        .create({
+      return this.writes.create(nodes, user, {
           clientId,
           parentId: parent?._id ?? null,
           ancestors: parent ? [...parent.ancestors, parent._id] : [],
@@ -80,10 +76,7 @@ export class CreateNodeHandler implements ICommandHandler<CreateNodeCommand> {
           isUnit: type === 'unit' || isUnit === true,
           covered: covered ?? null,
           archivedAt: null,
-        })
-        .catch(nodeWriteError);
-      await this.trees.invalidate(clientId);
-      return nodeRecord(created);
+        }, { city, siteRef });
     });
   }
 }
@@ -103,7 +96,7 @@ export class UpdateNodeHandler implements ICommandHandler<UpdateNodeCommand> {
   constructor(private readonly writes: NodeWrites) {}
 
   async execute({ user, id, changes }: UpdateNodeCommand) {
-    const { name, type, address, isUnit, covered, archivedAt } = changes;
+    const { name, type, address, isUnit, covered, archivedAt, city, siteRef } = changes;
     const archiveDate = archivedAt == null ? archivedAt : new Date(archivedAt);
     if (archiveDate && Number.isNaN(archiveDate.getTime())) {
       throw new BadRequestException('Invalid archive timestamp');
@@ -118,7 +111,7 @@ export class UpdateNodeHandler implements ICommandHandler<UpdateNodeCommand> {
         isUnit: unit === node.isUnit ? undefined : unit,
         covered: covered === node.covered ? undefined : covered,
         archivedAt: archiveDate?.getTime() === node.archivedAt?.getTime() ? undefined : archiveDate,
-      });
+      }, 'update', { city, siteRef });
     });
   }
 }
@@ -128,6 +121,7 @@ export class MoveNodeCommand extends Command<NodeRecord> {
     readonly user: AuthenticatedUser,
     readonly id: string,
     readonly parentId: string | null,
+    readonly site: SiteInput,
   ) {
     super();
   }
@@ -137,11 +131,11 @@ export class MoveNodeCommand extends Command<NodeRecord> {
 export class MoveNodeHandler implements ICommandHandler<MoveNodeCommand> {
   constructor(private readonly writes: NodeWrites) {}
 
-  execute({ user, id, parentId }: MoveNodeCommand) {
+  execute({ user, id, parentId, site }: MoveNodeCommand) {
     return this.writes.forNode(user, id, async (nodes, node) => {
       const parent = await findParent(nodes, node.clientId, parentId, id);
-      if (!parent && !node.address) throw addressRequired();
-      if ((node.parentId?.toHexString() ?? null) === (parent?._id.toHexString() ?? null)) {
+      if (!parent && !node.address && !site.siteRef) throw addressRequired();
+      if (!site.siteRef && !site.city && (node.parentId?.toHexString() ?? null) === (parent?._id.toHexString() ?? null)) {
         return nodeRecord(node);
       }
       if (
@@ -162,6 +156,7 @@ export class MoveNodeHandler implements ICommandHandler<MoveNodeCommand> {
           ancestors: parent ? [...parent.ancestors, parent._id] : [],
         },
         'move',
+        site,
       );
     });
   }
