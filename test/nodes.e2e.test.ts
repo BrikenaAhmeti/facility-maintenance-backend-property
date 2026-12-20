@@ -74,7 +74,12 @@ test(
     await syncClient(app, plan, [admin]);
     await syncClient(app, clientPlan(otherClientId, [paidSite('10 Main Street')]), []);
 
-    const token = (role: string, orgId: string | null, unitIds: string[] = [], id = randomUUID()) =>
+    const token = (
+      role: string,
+      orgId: string | null,
+      unitIds: string[] = [],
+      id: string = randomUUID(),
+    ) =>
       new SignJWT({ roles: [role], orgId, unitIds })
         .setProtectedHeader({ alg: 'RS256' })
         .setSubject(id)
@@ -200,7 +205,12 @@ test(
     await context.test(
       'moves, updates, and archives a branch and publishes affected items',
       async () => {
-        const annex = await create({ ...site, name: 'Annex', address: '12 Main Street', covered: false });
+        const annex = await create({
+          ...site,
+          name: 'Annex',
+          address: '12 Main Street',
+          covered: false,
+        });
         const patch = (id: string, action: string, changes: object, access = client) =>
           write('PATCH', '/' + id + '/' + action, access, changes);
         const cycle = await patch(root.id, 'move', { parentId: firstRoom.id });

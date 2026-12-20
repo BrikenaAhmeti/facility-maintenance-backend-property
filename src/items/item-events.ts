@@ -13,7 +13,10 @@ import {
   type PendingItemEvent,
 } from './item-model';
 
-type ItemEventSource = Pick<ItemDocument, '_id' | 'clientId' | 'nodeId' | 'name' | 'itemTypeId' | 'archivedAt'>;
+type ItemEventSource = Pick<
+  ItemDocument,
+  '_id' | 'clientId' | 'nodeId' | 'name' | 'itemTypeId' | 'archivedAt'
+>;
 
 export const itemEventData = (
   item: ItemEventSource,

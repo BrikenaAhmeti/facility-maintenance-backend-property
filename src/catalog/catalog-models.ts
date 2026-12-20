@@ -14,7 +14,10 @@ export type ItemType = {
 export type ItemTypeRecord = ItemType & { id: string };
 
 export const catalogSeedId = (category: string, key: string) =>
-  createHash('sha256').update('property:catalog:' + category + ':' + key).digest('hex').slice(0, 24);
+  createHash('sha256')
+    .update('property:catalog:' + category + ':' + key)
+    .digest('hex')
+    .slice(0, 24);
 
 export const registeredAcItemTypeId = catalogSeedId('hvac', 'air-conditioner');
 

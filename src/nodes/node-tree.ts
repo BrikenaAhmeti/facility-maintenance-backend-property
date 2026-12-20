@@ -27,20 +27,21 @@ const buildTree = (records: NodeRecord[], plan?: ClientPlanSnapshot): TreeNode[]
     else childrenByParent.set(record.parentId, [record]);
   }
 
-  const childrenOf = (parentId: string | null): TreeNode[] =>
+  const childrenOf = (parentId: string | null, ancestors: string[]): TreeNode[] =>
     (childrenByParent.get(parentId) ?? []).map((record) => {
-      const { effectiveCovered, unitId, siteRef, city } = nodeLocation(record, byId, plan, sites);
+      const node = { ...record, ancestors };
+      const { effectiveCovered, unitId, siteRef, city } = nodeLocation(node, byId, plan, sites);
       return {
-        ...record,
+        ...node,
         effectiveCovered,
         siteRef,
         city,
         unitId,
-        children: childrenOf(record.id),
+        children: childrenOf(record.id, [...ancestors, record.id]),
       };
     });
 
-  return childrenOf(null);
+  return childrenOf(null, []);
 };
 
 export const visibleTree = (nodes: TreeNode[], units?: ReadonlySet<string>): TreeNode[] => {
@@ -67,16 +68,23 @@ export class NodeTrees {
     private readonly snapshots: ClientSnapshots,
   ) {}
 
-  async read(clientId: string) {
-    const plan = (await this.snapshots.read(clientId))?.plan;
-    return readCached(this.redis, treeNamespace(clientId), ['tree-v2', plan?.membershipRevision.toString() ?? null], async () => {
+  async read(clientId: string, fresh = false) {
+    const state = await this.snapshots.read(clientId);
+    const loadTree = async () => {
       const nodes = await this.model.get();
       const rows = await nodes
         .find({ clientId, archivedAt: null })
         .sort({ name: 1, _id: 1 })
         .lean();
-      return buildTree(rows.map(nodeRecord), plan);
-    });
+      return buildTree(rows.map(nodeRecord), state?.plan);
+    };
+    if (fresh || state?.pendingPlan) return loadTree();
+    return readCached(
+      this.redis,
+      treeNamespace(clientId),
+      ['tree-v2', state?.layoutRevision?.toString() ?? null],
+      loadTree,
+    );
   }
 
   invalidate(clientId: string) {

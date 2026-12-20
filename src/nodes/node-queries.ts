@@ -40,6 +40,7 @@ export class GetNodeQuery extends Query<NodeDetail> {
   constructor(
     readonly user: AuthenticatedUser,
     readonly id: string,
+    readonly fresh = false,
   ) {
     super();
   }
@@ -53,7 +54,7 @@ export class GetNodeHandler implements IQueryHandler<GetNodeQuery> {
     private readonly snapshots: ClientSnapshots,
   ) {}
 
-  async execute({ user, id }: GetNodeQuery) {
+  async execute({ user, id, fresh }: GetNodeQuery) {
     const { clientId, isPlatform } = readNodeScope(user);
     let owner = clientId;
     if (!owner) {
@@ -63,14 +64,18 @@ export class GetNodeHandler implements IQueryHandler<GetNodeQuery> {
     if (!owner) throw new NotFoundException('Layout node not found');
 
     const unitIds = isPlatform ? undefined : await memberUnits(this.snapshots, owner, user);
-    const tree = visibleTree(await this.trees.read(owner), unitIds);
+    const tree = visibleTree(await this.trees.read(owner, fresh), unitIds);
     const detail = findNodeDetail(tree, id.toLowerCase());
     if (!detail) throw new NotFoundException('Layout node not found');
     return detail;
   }
 }
 
-const memberUnits = async (snapshots: ClientSnapshots, clientId: string, user: AuthenticatedUser) => {
+const memberUnits = async (
+  snapshots: ClientSnapshots,
+  clientId: string,
+  user: AuthenticatedUser,
+) => {
   const state = await snapshots.read(clientId);
   const member = requireMember(state?.access, user);
   if (member.role === 'client_user') return new Set(member.unitIds.map((id) => id.toLowerCase()));

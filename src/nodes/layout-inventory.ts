@@ -8,7 +8,12 @@ import { nodeLocation, siteMap } from './node-location';
 import { NodeModel, nodeRecord, type NodeDocument } from './node-model';
 import { paidSiteRequired } from './node-site';
 
-type Counts = { activeSites: number; activeNodes: number; registeredAcUnits: number; coveredUnits: number };
+type Counts = {
+  activeSites: number;
+  activeNodes: number;
+  registeredAcUnits: number;
+  coveredUnits: number;
+};
 type Usage = Counts & { clientId: string; sites: (Counts & { siteRef: string; city: string })[] };
 
 const emptyCounts = (): Counts => ({
@@ -51,11 +56,16 @@ export class LayoutState {
   }
 
   withNode(node: NodeDocument) {
-    const rows = this.rows.filter(({ _id }) => !_id.equals(node._id)).map((row) => {
-      const branch = row.ancestors.findIndex((id) => id.equals(node._id));
-      if (branch < 0) return row;
-      return { ...row, ancestors: [...node.ancestors, node._id, ...row.ancestors.slice(branch + 1)] };
-    });
+    const rows = this.rows
+      .filter(({ _id }) => !_id.equals(node._id))
+      .map((row) => {
+        const branch = row.ancestors.findIndex((id) => id.equals(node._id));
+        if (branch < 0) return row;
+        return {
+          ...row,
+          ancestors: [...node.ancestors, node._id, ...row.ancestors.slice(branch + 1)],
+        };
+      });
     return new LayoutState(this.clientId, this.plan, [...rows, node], this.airConditioners);
   }
 
@@ -68,7 +78,10 @@ export class LayoutState {
   usage(): Usage {
     const total = emptyCounts();
     const bySite = new Map(
-      [...this.sites.values()].map(({ ref, city }) => [ref, { siteRef: ref, city, ...emptyCounts() }]),
+      [...this.sites.values()].map(({ ref, city }) => [
+        ref,
+        { siteRef: ref, city, ...emptyCounts() },
+      ]),
     );
     const coveredUnits = new Map<string, string>();
     for (const node of this.records.values()) {
@@ -93,7 +106,12 @@ export class LayoutState {
       const site = bySite.get(siteRef);
       if (site) site.coveredUnits++;
     }
-    return { ...total, coveredUnits: coveredUnits.size, clientId: this.clientId, sites: [...bySite.values()] };
+    return {
+      ...total,
+      coveredUnits: coveredUnits.size,
+      clientId: this.clientId,
+      sites: [...bySite.values()],
+    };
   }
 
   assertPlacement(nodeId: string, explicitCoverage = false) {
@@ -112,16 +130,44 @@ export class LayoutState {
     const current = this.usage();
     const usage = next.usage();
     const limits = this.plan?.limits;
-    checkLimit(limits?.maxNodes, current.activeNodes, usage.activeNodes, 'NODE_LIMIT_REACHED', 'The client node limit has been reached');
+    checkLimit(
+      limits?.maxNodes,
+      current.activeNodes,
+      usage.activeNodes,
+      'NODE_LIMIT_REACHED',
+      'The client node limit has been reached',
+    );
     for (const [index, siteUsage] of usage.sites.entries()) {
       const previous = current.sites[index];
       const site = this.sites.get(siteUsage.siteRef);
       if (!site) continue;
-      checkLimit(limits?.maxNodesPerSite, previous.activeNodes, siteUsage.activeNodes, 'NODE_SITE_LIMIT_REACHED', 'The site node limit has been reached');
-      checkLimit(site.coveredUnitCount, previous.coveredUnits, siteUsage.coveredUnits, 'NODE_COVERED_UNIT_LIMIT_REACHED', 'The site covered-unit limit has been reached');
-      const includedAc = limits?.registeredAcUnitsPerSite ?? (this.plan?.mode === 'managed' ? 0 : null);
-      const extraAc = site.addOns.reduce((count, addOn) => count + (addOn.code === 'extra_ac' ? addOn.quantity : 0), 0);
-      checkLimit(includedAc === null ? null : includedAc + extraAc, previous.registeredAcUnits, siteUsage.registeredAcUnits, 'ITEM_AC_LIMIT_REACHED', 'The site registered AC limit has been reached');
+      checkLimit(
+        limits?.maxNodesPerSite,
+        previous.activeNodes,
+        siteUsage.activeNodes,
+        'NODE_SITE_LIMIT_REACHED',
+        'The site node limit has been reached',
+      );
+      checkLimit(
+        site.coveredUnitCount,
+        previous.coveredUnits,
+        siteUsage.coveredUnits,
+        'NODE_COVERED_UNIT_LIMIT_REACHED',
+        'The site covered-unit limit has been reached',
+      );
+      const includedAc =
+        limits?.registeredAcUnitsPerSite ?? (this.plan?.mode === 'managed' ? 0 : null);
+      const extraAc = site.addOns.reduce(
+        (count, addOn) => count + (addOn.code === 'extra_ac' ? addOn.quantity : 0),
+        0,
+      );
+      checkLimit(
+        includedAc === null ? null : includedAc + extraAc,
+        previous.registeredAcUnits,
+        siteUsage.registeredAcUnits,
+        'ITEM_AC_LIMIT_REACHED',
+        'The site registered AC limit has been reached',
+      );
     }
   }
 }
@@ -143,11 +189,23 @@ export class LayoutInventory {
     const [rows, acCounts] = await Promise.all([
       nodes.find({ clientId }).sort({ _id: 1 }).lean(),
       items.aggregate<{ _id: Types.ObjectId; count: number }>([
-        { $match: { ...identifiedItems, clientId, archivedAt: null, itemTypeId: new Types.ObjectId(registeredAcItemTypeId) } },
+        {
+          $match: {
+            ...identifiedItems,
+            clientId,
+            archivedAt: null,
+            itemTypeId: new Types.ObjectId(registeredAcItemTypeId),
+          },
+        },
         { $group: { _id: '$nodeId', count: { $sum: 1 } } },
       ]),
     ]);
-    return new LayoutState(clientId, state?.plan, rows, new Map(acCounts.map(({ _id, count }) => [_id.toHexString(), count])));
+    return new LayoutState(
+      clientId,
+      state?.plan,
+      rows,
+      new Map(acCounts.map(({ _id, count }) => [_id.toHexString(), count])),
+    );
   }
 }
 

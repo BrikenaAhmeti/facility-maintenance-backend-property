@@ -10,6 +10,7 @@ type ClientSnapshotRecord = {
   _id: string;
   access?: ClientAccessSnapshot;
   plan?: ClientPlanSnapshot;
+  layoutRevision?: number;
   pendingPlan?: PlanChange;
 };
 
@@ -19,7 +20,9 @@ const inTerm = (snapshot: ClientAccessSnapshot | ClientPlanSnapshot) => {
   const now = Date.now();
   const end =
     snapshot.cancelAt ?? snapshot.graceEndsAt ?? snapshot.endsAt ?? snapshot.grantExpiresAt;
-  return (!snapshot.startsAt || Date.parse(snapshot.startsAt) <= now) && (!end || now < Date.parse(end));
+  return (
+    (!snapshot.startsAt || Date.parse(snapshot.startsAt) <= now) && (!end || now < Date.parse(end))
+  );
 };
 
 const accessDenied = () =>
@@ -28,11 +31,18 @@ const accessDenied = () =>
     message: 'Active client membership is required',
   });
 
-const layoutTerms = ({
-  subscriptionId, mode, segmentCode, sites, limits
-}: ClientPlanSnapshot) => ({ subscriptionId, mode, segmentCode, sites, limits });
+const layoutTerms = ({ subscriptionId, mode, segmentCode, sites, limits }: ClientPlanSnapshot) => ({
+  subscriptionId,
+  mode,
+  segmentCode,
+  sites,
+  limits,
+});
 
-export const requireMember = (access: ClientAccessSnapshot | undefined, user: AuthenticatedUser) => {
+export const requireMember = (
+  access: ClientAccessSnapshot | undefined,
+  user: AuthenticatedUser,
+) => {
   const member = access?.members.find(({ userId }) => userId === user.sub);
   if (!access?.active || !inTerm(access) || !member?.active || !user.roles.includes(member.role)) {
     throw accessDenied();
@@ -79,7 +89,10 @@ export class ClientSnapshots {
   async saveAccess(access: ClientAccessSnapshot) {
     const snapshots = await this.collection();
     const { orgId, membershipRevision } = access;
-    const current = await snapshots.findOne({ _id: orgId }, { projection: { 'access.membershipRevision': 1 } });
+    const current = await snapshots.findOne(
+      { _id: orgId },
+      { projection: { 'access.membershipRevision': 1 } },
+    );
     if ((current?.access?.membershipRevision ?? -1) >= membershipRevision) return;
     await snapshots.updateOne({ _id: orgId }, { $set: { access } }, { upsert: true });
   }
@@ -92,19 +105,26 @@ export class ClientSnapshots {
     const changed = !previous || !isDeepStrictEqual(layoutTerms(previous), layoutTerms(plan));
     await snapshots.updateOne(
       { _id: orgId },
-      { $set: { plan, ...(changed && { pendingPlan }) } },
+      { $set: { plan, ...(changed && { pendingPlan, layoutRevision: membershipRevision }) } },
       { upsert: true },
     );
   }
 
   async finishPlan(clientId: string, eventId: string) {
     const snapshots = await this.collection();
-    await snapshots.updateOne({ _id: clientId, 'pendingPlan.eventId': eventId }, { $unset: { pendingPlan: '' } });
+    await snapshots.updateOne(
+      { _id: clientId, 'pendingPlan.eventId': eventId },
+      { $unset: { pendingPlan: '' } },
+    );
   }
 
   async pendingClients() {
     const snapshots = await this.collection();
-    const entries = await snapshots.find({ pendingPlan: { $exists: true } }).project<{ _id: string }>({ _id: 1 }).limit(20).toArray();
+    const entries = await snapshots
+      .find({ pendingPlan: { $exists: true } })
+      .project<{ _id: string }>({ _id: 1 })
+      .limit(20)
+      .toArray();
     return entries.map(({ _id }) => _id);
   }
 

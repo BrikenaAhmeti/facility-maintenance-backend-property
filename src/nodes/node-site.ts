@@ -57,7 +57,10 @@ export const bindSite = (
     (site) => (!ref || site.ref === ref) && matchesAddress(site, node.address, city),
   );
   if (!candidates.length || (!ref && !node.address)) throw paidSiteRequired();
-  if (candidates.length > 1 || (!input.siteRef && !input.city && node.siteBinding === 'ambiguous')) {
+  if (
+    candidates.length > 1 ||
+    (!input.siteRef && !input.city && node.siteBinding === 'ambiguous')
+  ) {
     throw siteAmbiguous();
   }
 
@@ -93,7 +96,10 @@ export const backfillSites = (rows: readonly NodeDocument[], sites: readonly Pai
     const match = bound ?? clearMatch;
     const fields = match
       ? boundSite(match)
-      : { siteRef: null, siteBinding: available.length ? 'ambiguous' as const : 'unmatched' as const };
+      : {
+          siteRef: null,
+          siteBinding: available.length ? ('ambiguous' as const) : ('unmatched' as const),
+        };
     if (
       node.siteRef === fields.siteRef &&
       node.siteBinding === fields.siteBinding &&

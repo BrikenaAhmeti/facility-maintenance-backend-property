@@ -1,4 +1,8 @@
-import { sharedOnly, type ClientPlanSnapshot, type PaidSite } from '../clients/client-snapshot-data';
+import {
+  sharedOnly,
+  type ClientPlanSnapshot,
+  type PaidSite,
+} from '../clients/client-snapshot-data';
 import type { NodeRecord } from './node-model';
 
 export const nodeLocation = (

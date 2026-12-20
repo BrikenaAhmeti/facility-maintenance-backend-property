@@ -10,7 +10,12 @@ import {
 import { mongo, Types, type Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import type { ClientAccessSnapshot, ClientPlanSnapshot } from '../clients/client-snapshot-data';
-import { ClientSnapshots, requireMember, requirePaidPlan, type PlanChange } from '../clients/client-snapshots';
+import {
+  ClientSnapshots,
+  requireMember,
+  requirePaidPlan,
+  type PlanChange,
+} from '../clients/client-snapshots';
 import { Database } from '../database/database';
 import { ItemEvents } from '../items/item-events';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
@@ -144,10 +149,17 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
       await this.protections.assertArchiveAllowed(nodes.collection.collectionName, node);
     } else {
       const next = { ...node, ...updates };
-      const siteChanged = fields.parentId !== undefined || (!next.parentId && fields.address !== undefined) || site.siteRef || site.city;
+      const siteChanged =
+        fields.parentId !== undefined ||
+        (!next.parentId && fields.address !== undefined) ||
+        site.siteRef ||
+        site.city;
       const placementChanged =
-        siteChanged || fields.covered !== undefined || fields.isUnit !== undefined ||
-        fields.type !== undefined || fields.archivedAt === null;
+        siteChanged ||
+        fields.covered !== undefined ||
+        fields.isUnit !== undefined ||
+        fields.type !== undefined ||
+        fields.archivedAt === null;
       if (placementChanged && !next.archivedAt) {
         const state = await this.snapshots.read(node.clientId);
         const plan = requirePaidPlan(state ?? {});
@@ -245,9 +257,11 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     const rows = await nodes.find({ clientId, parentId: null, archivedAt: null }).lean();
     const changes = backfillSites(rows, state.plan.sites);
     if (changes.length) {
-      await nodes.bulkWrite(changes.map(({ node, fields }) => ({
-        updateOne: { filter: { _id: node._id, clientId }, update: { $set: fields } },
-      })));
+      await nodes.bulkWrite(
+        changes.map(({ node, fields }) => ({
+          updateOne: { filter: { _id: node._id, clientId }, update: { $set: fields } },
+        })),
+      );
     }
     await this.trees.invalidate(clientId);
     await this.events.changed(clientId, state.pendingPlan);
@@ -261,7 +275,11 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
       this.itemEvents.pendingClients(),
       this.snapshots.pendingClients(),
     ]);
-    for (const clientId of new Set([...changes.map((node) => node.clientId), ...itemClients, ...planClients])) {
+    for (const clientId of new Set([
+      ...changes.map((node) => node.clientId),
+      ...itemClients,
+      ...planClients,
+    ])) {
       if (!this.timer) break;
       await this.withLease(clientId, () => this.finishPending(nodes, clientId)).catch(
         (error: unknown) => {

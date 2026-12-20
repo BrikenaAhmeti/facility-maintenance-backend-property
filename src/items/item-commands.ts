@@ -105,12 +105,7 @@ export class CreateItemsHandler implements ICommandHandler<CreateItemsCommand> {
         };
         return {
           ...item,
-          pendingEvent: pendingItemEvent(
-            'ItemCreated',
-            item,
-            itemType.category,
-            location,
-          ),
+          pendingEvent: pendingItemEvent('ItemCreated', item, itemType.category, location),
         };
       });
       const created = await items.insertMany(batch);

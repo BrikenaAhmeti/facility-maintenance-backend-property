@@ -53,7 +53,16 @@ export const clientAccess = (
   members: ClientAccessSnapshot['members'],
   active = true,
 ) => {
-  const { orgId, mode, membershipRevision, startsAt, endsAt, cancelAt, graceEndsAt, grantExpiresAt } = plan;
+  const {
+    orgId,
+    mode,
+    membershipRevision,
+    startsAt,
+    endsAt,
+    cancelAt,
+    graceEndsAt,
+    grantExpiresAt,
+  } = plan;
   return {
     orgId,
     mode,

@@ -58,8 +58,9 @@ export class NodeEvents {
     const occurredAt = change.occurredAt.toISOString();
     const layout = await this.inventory.read(clientId);
     const branch = node
-      ? layout.rows.filter(({ _id, ancestors }) =>
-          _id.equals(node._id) || ancestors.some((ancestor) => ancestor.equals(node._id)),
+      ? layout.rows.filter(
+          ({ _id, ancestors }) =>
+            _id.equals(node._id) || ancestors.some((ancestor) => ancestor.equals(node._id)),
         )
       : layout.rows;
     for (const { _id } of branch) {
@@ -88,10 +89,13 @@ export class NodeEvents {
       .sort({ _id: 1 })
       .toArray();
     const categories = new Map<string, string>();
-    const typeIds = items.flatMap(({ itemTypeId }) => itemTypeId ? [itemTypeId] : []);
+    const typeIds = items.flatMap(({ itemTypeId }) => (itemTypeId ? [itemTypeId] : []));
     if (typeIds.length) {
       const { itemTypes } = await this.catalog.get();
-      const types = await itemTypes.find({ _id: { $in: typeIds } }).select('category').lean();
+      const types = await itemTypes
+        .find({ _id: { $in: typeIds } })
+        .select('category')
+        .lean();
       for (const type of types) categories.set(type._id.toHexString(), type.category);
     }
 
@@ -114,7 +118,11 @@ export class NodeEvents {
           version: 1,
           eventId: change.eventId + ':item:' + itemId,
           occurredAt,
-          data: itemSnapshot({ ...item, itemTypeId, name, archivedAt: item.archivedAt ?? null }, category, location),
+          data: itemSnapshot(
+            { ...item, itemTypeId, name, archivedAt: item.archivedAt ?? null },
+            category,
+            location,
+          ),
         });
       }
     }

@@ -66,7 +66,10 @@ export class CreateNodeHandler implements ICommandHandler<CreateNodeCommand> {
 
     return this.writes.forClient(clientId, async (nodes) => {
       const parent = await findParent(nodes, clientId, parentId);
-      return this.writes.create(nodes, user, {
+      return this.writes.create(
+        nodes,
+        user,
+        {
           clientId,
           parentId: parent?._id ?? null,
           ancestors: parent ? [...parent.ancestors, parent._id] : [],
@@ -76,7 +79,9 @@ export class CreateNodeHandler implements ICommandHandler<CreateNodeCommand> {
           isUnit: type === 'unit' || isUnit === true,
           covered: covered ?? null,
           archivedAt: null,
-        }, { city, siteRef });
+        },
+        { city, siteRef },
+      );
     });
   }
 }
@@ -104,14 +109,21 @@ export class UpdateNodeHandler implements ICommandHandler<UpdateNodeCommand> {
     return this.writes.forNode(user, id, (nodes, node) => {
       if (!node.parentId && address === null) throw addressRequired();
       const unit = isUnit ?? (type === 'unit' && type !== node.type ? true : node.isUnit);
-      return this.writes.update(nodes, node, {
-        name: name === node.name ? undefined : name,
-        type: type === node.type ? undefined : type,
-        address: address === node.address ? undefined : address,
-        isUnit: unit === node.isUnit ? undefined : unit,
-        covered: covered === node.covered ? undefined : covered,
-        archivedAt: archiveDate?.getTime() === node.archivedAt?.getTime() ? undefined : archiveDate,
-      }, 'update', { city, siteRef });
+      return this.writes.update(
+        nodes,
+        node,
+        {
+          name: name === node.name ? undefined : name,
+          type: type === node.type ? undefined : type,
+          address: address === node.address ? undefined : address,
+          isUnit: unit === node.isUnit ? undefined : unit,
+          covered: covered === node.covered ? undefined : covered,
+          archivedAt:
+            archiveDate?.getTime() === node.archivedAt?.getTime() ? undefined : archiveDate,
+        },
+        'update',
+        { city, siteRef },
+      );
     });
   }
 }
@@ -135,7 +147,11 @@ export class MoveNodeHandler implements ICommandHandler<MoveNodeCommand> {
     return this.writes.forNode(user, id, async (nodes, node) => {
       const parent = await findParent(nodes, node.clientId, parentId, id);
       if (!parent && !node.address && !site.siteRef) throw addressRequired();
-      if (!site.siteRef && !site.city && (node.parentId?.toHexString() ?? null) === (parent?._id.toHexString() ?? null)) {
+      if (
+        !site.siteRef &&
+        !site.city &&
+        (node.parentId?.toHexString() ?? null) === (parent?._id.toHexString() ?? null)
+      ) {
         return nodeRecord(node);
       }
       if (

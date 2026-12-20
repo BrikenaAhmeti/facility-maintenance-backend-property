@@ -11,13 +11,20 @@ import { CatalogModels, type ItemTypeRecord } from '../src/catalog/catalog-model
 import { Database } from '../src/database/database';
 import { seedCatalog } from '../src/database/seed';
 import { ReplayModule } from '../src/events-replay';
-import { ItemModel, type Item, type ItemEventData, type ItemRecord } from '../src/items/item-model';
+import {
+  ItemModel,
+  type Item,
+  type ItemEventData,
+  type ItemRecord,
+  type ItemSnapshot,
+} from '../src/items/item-model';
 import { createApp } from '../src/main';
 import type { NodeChanged } from '../src/nodes/node-events';
 import type { NodeRecord } from '../src/nodes/node-model';
 import type { EventEnvelope, NewEvent } from '../src/shared/event';
 import { EventPublisher } from '../src/shared/event-publisher';
 import { replayEvents } from '../src/shared/event-replay';
+import { clientMember, clientPlan, paidSite, syncClient } from './client-snapshot-fixture';
 
 test(
   'items continue batch numbering, respect layout access, and publish and replay their state',
@@ -66,24 +73,33 @@ test(
     await Promise.all([app.listen(0, '127.0.0.1'), replica.listen(0, '127.0.0.1')]);
     const base = (await app.getUrl()) + '/api/v1';
     const second = (await replica.getUrl()) + '/api/v1';
+    const admin = clientMember(randomUUID());
+    const restrictedMember = clientMember(randomUUID(), 'client_user');
+    const assignedId = randomUUID();
+    const otherClientId = randomUUID();
+    const outsiderMember = clientMember(randomUUID());
+    const plan = clientPlan(clientId, [paidSite('12 Main Street')]);
+    await syncClient(app, plan, [admin, restrictedMember]);
+    await syncClient(app, clientPlan(otherClientId, []), [outsiderMember]);
 
     const token = (
       role: string,
       orgId: string | null,
       mode: 'self' | 'managed' | null,
       unitIds: string[] = [],
+      id: string = randomUUID(),
     ) =>
       new SignJWT({ roles: [role], orgId, mode, unitIds })
         .setProtectedHeader({ alg: 'RS256' })
-        .setSubject(randomUUID())
+        .setSubject(id)
         .setExpirationTime('5m')
         .sign(privateKey);
     const [platform, self, managed, outsider, restricted] = await Promise.all([
       token('platform_admin', null, null),
-      token('client_admin', clientId, 'self'),
-      token('client_admin', clientId, 'managed'),
-      token('client_admin', randomUUID(), 'self'),
-      token('client_user', clientId, 'managed'),
+      token('client_admin', clientId, 'self', [], admin.userId),
+      token('client_admin', clientId, 'managed', [], admin.userId),
+      token('client_admin', otherClientId, 'self', [], outsiderMember.userId),
+      token('client_user', clientId, 'managed', [], restrictedMember.userId),
     ]);
     const request = (
       method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
@@ -126,7 +142,12 @@ test(
     });
     const unit = await createNode({ type: 'unit', name: 'Unit 1', parentId: root.id });
     const room = await createNode({ type: 'room', name: 'Study', parentId: unit.id });
-    const assigned = await token('client_user', clientId, 'managed', [unit.id]);
+    await syncClient(app, { ...plan, membershipRevision: 2 }, [
+      admin,
+      restrictedMember,
+      clientMember(assignedId, 'client_user', [unit.id]),
+    ]);
+    const assigned = await token('client_user', clientId, 'managed', [unit.id], assignedId);
     const roomItems = '/nodes/' + room.id + '/items';
     const createItems = (
       itemTypeId: string,
@@ -150,7 +171,8 @@ test(
     const qrLookup = '/items/by-qr/' + first.qrCode;
     const qrImage = '/items/' + first.id + '/qr';
     const locationPath = [root, unit, room].map(({ id, type, name }) => ({ id, type, name }));
-    assert.deepEqual(published.at(-2)?.data, {
+    const creations = published.filter(({ type }) => type === 'ItemCreated');
+    assert.deepEqual(creations.at(-2)?.data, {
       itemId: first.id,
       clientId,
       nodeId: room.id,
@@ -220,7 +242,8 @@ test(
     assert.equal(queued[0].name, 'Socket 10');
     const pendingId = failedEvent?.eventId;
     assert.ok(pendingId);
-    assert.equal((await items.findById(queued[0].id).lean())?.pendingEvent?.eventId, pendingId);
+    const savedPending = (await items.findById(queued[0].id).lean())?.pendingEvent;
+    assert.equal(savedPending?.eventId + ':snapshot', pendingId);
     brokerUnavailable = false;
     const leases = db.collection<{ _id: string }>('layout_node_leases');
     for (let attempt = 0; attempt < 80; attempt += 1) {
@@ -278,14 +301,24 @@ test(
     try {
       context.mock.method(replay.get(EventPublisher), 'publish', publish);
       const offset = published.length;
-      assert.equal(await replayEvents(replay), await items.countDocuments());
+      const itemCount = await items.countDocuments();
+      assert.equal(await replayEvents(replay), 2 * itemCount + 6);
       const replayed = published.slice(offset);
       const state = (id: string) =>
-        replayed.find((event) => (event.data as ItemEventData).itemId === id);
+        replayed.find(
+          (event) => event.type !== 'ItemSnapshot' && (event.data as ItemEventData).itemId === id,
+        );
       assert.equal(state(first.id)?.type, 'ItemCreated');
       assert.equal((state(first.id)?.data as ItemEventData).name, 'Desk socket');
       assert.equal((state(first.id)?.data as ItemEventData).covered, false);
       assert.equal(state(secondItem.id)?.type, 'ItemRemoved');
+      const snapshot = replayed.find(
+        ({ type, data }) => type === 'ItemSnapshot' && (data as ItemSnapshot).itemId === first.id,
+      )?.data as ItemSnapshot;
+      assert.equal(snapshot.siteRef, plan.sites[0].ref);
+      assert.equal(snapshot.city, plan.sites[0].city);
+      assert.equal(snapshot.itemTypeId, socket.id);
+      assert.equal(snapshot.unitId, unit.id);
     } finally {
       await replay.close();
     }

@@ -45,11 +45,19 @@ class PropertyReplay extends EventReplay {
       }
       yield layoutUsageEvent(layout);
 
-      for await (const item of items.find({ clientId, ...identifiedItems }).sort({ _id: 1 }).lean().cursor()) {
+      for await (const item of items
+        .find({ clientId, ...identifiedItems })
+        .sort({ _id: 1 })
+        .lean()
+        .cursor()) {
         const itemType = await itemTypes.findById(item.itemTypeId).select('category').lean();
         if (!itemType) throw new Error(`Missing catalog for item ${item._id}`);
         const location = layout.location(item.nodeId.toHexString());
-        yield { type: 'ItemSnapshot', version: 1, data: itemSnapshot(item, itemType.category, location) };
+        yield {
+          type: 'ItemSnapshot',
+          version: 1,
+          data: itemSnapshot(item, itemType.category, location),
+        };
         yield {
           type: item.archivedAt || location.archivedAt ? 'ItemRemoved' : 'ItemCreated',
           version: 1,

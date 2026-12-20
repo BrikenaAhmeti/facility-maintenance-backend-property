@@ -23,7 +23,7 @@ export class ListNodeItemsHandler implements IQueryHandler<ListNodeItemsQuery> {
   ) {}
 
   async execute({ user, nodeId }: ListNodeItemsQuery) {
-    const node = await this.queries.execute(new GetNodeQuery(user, nodeId));
+    const node = await this.queries.execute(new GetNodeQuery(user, nodeId, true));
     const items = await this.model.get();
     const rows = await items
       .find({ ...identifiedItems, clientId: node.clientId, nodeId, archivedAt: null })
@@ -60,7 +60,9 @@ export class GetItemHandler implements IQueryHandler<GetItemQuery> {
       .lean();
     if (!item) throw new NotFoundException('Item not found');
 
-    const node = await this.queries.execute(new GetNodeQuery(user, item.nodeId.toHexString()));
+    const node = await this.queries.execute(
+      new GetNodeQuery(user, item.nodeId.toHexString(), true),
+    );
     if (node.clientId !== item.clientId) throw new NotFoundException('Item not found');
     return itemRecord(item);
   }
