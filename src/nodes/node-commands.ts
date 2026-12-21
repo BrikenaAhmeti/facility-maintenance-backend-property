@@ -178,7 +178,7 @@ export class MoveNodeHandler implements ICommandHandler<MoveNodeCommand> {
   }
 }
 
-export class ArchiveNodeCommand extends Command<void> {
+export class ArchiveNodeCommand extends Command<NodeRecord> {
   constructor(
     readonly user: AuthenticatedUser,
     readonly id: string,
@@ -191,15 +191,15 @@ export class ArchiveNodeCommand extends Command<void> {
 export class ArchiveNodeHandler implements ICommandHandler<ArchiveNodeCommand> {
   constructor(private readonly writes: NodeWrites) {}
 
-  async execute({ user, id }: ArchiveNodeCommand) {
-    await this.writes.forNode(user, id, async (nodes, node) => {
+  execute({ user, id }: ArchiveNodeCommand) {
+    return this.writes.forNode(user, id, async (nodes, node) => {
       if (
         node.archivedAt &&
         !(await nodes.exists({ clientId: node.clientId, ancestors: node._id, archivedAt: null }))
       ) {
-        return;
+        return nodeRecord(node);
       }
-      await this.writes.update(
+      return this.writes.update(
         nodes,
         node,
         { archivedAt: node.archivedAt ?? new Date() },

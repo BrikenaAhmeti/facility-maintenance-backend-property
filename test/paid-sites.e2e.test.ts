@@ -15,6 +15,7 @@ import { NodeModel, type NodeRecord } from '../src/nodes/node-model';
 import { NodeTrees, type NodeDetail } from '../src/nodes/node-tree';
 import type { EventEnvelope, NewEvent } from '../src/shared/event';
 import { EventPublisher } from '../src/shared/event-publisher';
+import { RedisClient } from '../src/shared/redis-client';
 import {
   clientAccess,
   clientMember,
@@ -258,6 +259,8 @@ test(
     assert.match(await visible.text(), /^<svg/);
     assert.equal((await request('GET', lookup, undefined, other, resident)).status, 200);
 
+    const cacheKey = `property:nodes:${clientId}:revision`;
+    const cachedRevision = await app.get(RedisClient).get(cacheKey);
     const unassignedPlan = { ...plan, membershipRevision: 3 };
     await deliverSnapshot(
       app,
@@ -270,8 +273,14 @@ test(
       app,
       identityEnvelope('ClientAccessSnapshot', clientAccess(assignedPlan, [admin, assigned])),
     );
+    assert.notEqual(await app.get(RedisClient).get(cacheKey), cachedRevision);
+    const refreshedResident = await token(residentId, 'client_user');
     for (const path of [qr, lookup]) {
-      assert.equal((await request('GET', path, undefined, other, resident)).status, 404);
+      assert.equal(
+        await errorCode(await request('GET', path, undefined, other, resident), 401),
+        'CLIENT_ACCESS_STALE',
+      );
+      assert.equal((await request('GET', path, undefined, other, refreshedResident)).status, 404);
     }
     const move = () => request('PATCH', '/nodes/' + room.id + '/move', { parentId: empty.id });
     assert.equal(await errorCode(await move(), 503), 'CLIENT_PLAN_UNAVAILABLE');
@@ -288,7 +297,7 @@ test(
     assert.equal(moved.siteRef, shared.ref);
     assert.equal(moved.unitId, null);
 
-    assert.equal((await request('GET', qr, undefined, other, resident)).status, 200);
+    assert.equal((await request('GET', qr, undefined, other, refreshedResident)).status, 200);
     const trees = app.get(NodeTrees);
     const invalidate = trees.invalidate.bind(trees);
     const gate = new EventEmitter();
@@ -305,7 +314,7 @@ test(
         entered,
         moveToUnit.then(({ status }) => assert.fail('Move returned early: ' + status)),
       ]);
-      assert.equal((await request('GET', qr, undefined, other, resident)).status, 404);
+      assert.equal((await request('GET', qr, undefined, other, refreshedResident)).status, 404);
     } finally {
       gate.emit('release');
       await json<NodeRecord>(await moveToUnit, 200);

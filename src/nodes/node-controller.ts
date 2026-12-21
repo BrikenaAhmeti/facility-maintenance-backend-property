@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { Audited } from '../audit/audit-http';
 import { CurrentUser, Roles, type AuthenticatedUser } from '../shared/auth-decorators';
 import { nodeReaders, nodeWriters } from './node-access';
 import {
@@ -40,6 +41,16 @@ export class NodeController {
   ) {}
 
   @Post()
+  @Audited('layout.create', 'layout_node', [
+    'parentId',
+    'type',
+    'name',
+    'address',
+    'siteRef',
+    'city',
+    'isUnit',
+    'covered',
+  ])
   @Roles(...nodeWriters)
   @Header('Cache-Control', 'no-store')
   create(@CurrentUser() user: AuthenticatedUser, @Body() input: CreateNodeDto) {
@@ -47,6 +58,16 @@ export class NodeController {
   }
 
   @Patch(':id')
+  @Audited('layout.update', 'layout_node', [
+    'type',
+    'name',
+    'address',
+    'siteRef',
+    'city',
+    'isUnit',
+    'covered',
+    'archivedAt',
+  ])
   @Roles(...nodeWriters)
   @Header('Cache-Control', 'no-store')
   update(
@@ -58,6 +79,7 @@ export class NodeController {
   }
 
   @Patch(':id/move')
+  @Audited('layout.move', 'layout_node', ['parentId', 'siteRef', 'city'])
   @Roles(...nodeWriters)
   @Header('Cache-Control', 'no-store')
   move(
@@ -69,6 +91,7 @@ export class NodeController {
   }
 
   @Patch(':id/coverage')
+  @Audited('layout.change_coverage', 'layout_node', ['covered'])
   @Roles(...nodeWriters)
   @Header('Cache-Control', 'no-store')
   coverage(
@@ -80,6 +103,7 @@ export class NodeController {
   }
 
   @Patch(':id/unit')
+  @Audited('layout.change_unit', 'layout_node', ['isUnit'])
   @Roles(...nodeWriters)
   @Header('Cache-Control', 'no-store')
   unit(
@@ -91,6 +115,7 @@ export class NodeController {
   }
 
   @Delete(':id')
+  @Audited('layout.archive', 'layout_node', ['archivedAt'])
   @Roles(...nodeWriters)
   @Header('Cache-Control', 'no-store')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -99,12 +124,14 @@ export class NodeController {
   }
 
   @Get()
+  @Audited('layout.list', 'layout_node')
   @Header('Cache-Control', 'no-store')
   list(@CurrentUser() user: AuthenticatedUser, @Query() { clientId }: ListNodesDto) {
     return this.queries.execute(new ListNodesQuery(user, clientId));
   }
 
   @Get(':id')
+  @Audited('layout.read', 'layout_node')
   @Header('Cache-Control', 'no-store')
   get(@CurrentUser() user: AuthenticatedUser, @Param() { id }: NodeParamsDto) {
     return this.queries.execute(new GetNodeQuery(user, id));

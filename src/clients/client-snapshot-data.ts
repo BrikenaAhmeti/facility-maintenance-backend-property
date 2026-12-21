@@ -14,6 +14,16 @@ type ClientSnapshot = {
 
 type ClientMember = { userId: string; role: string; active: boolean; unitIds: string[] };
 
+export const platformRoles = ['platform_admin', 'dispatcher', 'our_technician'] as const;
+export const clientRoles = ['client_admin', 'client_user', 'client_technician'] as const;
+
+export type PlatformAccessSnapshot = {
+  userId: string;
+  role: (typeof platformRoles)[number];
+  active: boolean;
+  membershipRevision: number;
+};
+
 export type ClientAccessSnapshot = ClientSnapshot & {
   active: boolean;
   members: ClientMember[];
@@ -70,6 +80,14 @@ export const isAccessSnapshot = (data: unknown): data is ClientAccessSnapshot =>
   typeof data.active === 'boolean' &&
   Array.isArray(data.members) &&
   data.members.every(isMember);
+
+export const isPlatformAccessSnapshot = (data: unknown): data is PlatformAccessSnapshot =>
+  isRecord(data) &&
+  data.orgId === null &&
+  isUUID(data.userId) &&
+  platformRoles.some((role) => data.role === role) &&
+  typeof data.active === 'boolean' &&
+  nonnegative(data.membershipRevision);
 
 const isAddOn = (addOn: unknown): addOn is SiteAddOn =>
   isRecord(addOn) && nonempty(addOn.code) && nonnegative(addOn.quantity);

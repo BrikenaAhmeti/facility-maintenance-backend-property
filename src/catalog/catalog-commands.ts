@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { mongo } from 'mongoose';
+import { ClientSnapshots } from '../clients/client-snapshots';
+import { NodeWrites } from '../nodes/node-writes';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
 import { CatalogCache } from './catalog-cache';
 import type { CreateItemTypeDto, UpdateItemTypeDto } from './catalog-dto';
@@ -47,10 +49,20 @@ export class CreateItemTypeHandler implements ICommandHandler<CreateItemTypeComm
   constructor(
     private readonly catalog: CatalogModels,
     private readonly cache: CatalogCache,
+    private readonly snapshots: ClientSnapshots,
+    private readonly writes: NodeWrites,
   ) {}
 
-  async execute({ user, input: { category, name } }: CreateItemTypeCommand) {
+  execute({ user, input }: CreateItemTypeCommand) {
     const clientId = itemTypeOwner(user);
+    const save = async () => {
+      await this.snapshots.authorize(user);
+      return this.create(clientId, input);
+    };
+    return clientId ? this.writes.withLease(clientId, save) : save();
+  }
+
+  private async create(clientId: string | null, { category, name }: CreateItemTypeDto) {
     const { categories, itemTypes } = await this.catalog.get();
     if (!(await categories.exists({ code: category }))) {
       throw new NotFoundException('Catalog category not found');
@@ -79,9 +91,11 @@ export class UpdateItemTypeHandler implements ICommandHandler<UpdateItemTypeComm
   constructor(
     private readonly catalog: CatalogModels,
     private readonly cache: CatalogCache,
+    private readonly snapshots: ClientSnapshots,
   ) {}
 
   async execute({ user, id, changes: { name, active } }: UpdateItemTypeCommand) {
+    await this.snapshots.authorize(user);
     if (!user.roles.includes('platform_admin')) {
       throw new ForbiddenException('Platform administrator required');
     }

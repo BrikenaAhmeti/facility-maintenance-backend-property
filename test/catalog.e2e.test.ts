@@ -7,6 +7,14 @@ import { CatalogModels, type Category, type ItemTypeRecord } from '../src/catalo
 import { Database } from '../src/database/database';
 import { seedCatalog } from '../src/database/seed';
 import { createApp } from '../src/main';
+import {
+  clientAccess,
+  clientMember,
+  clientPlan,
+  deliverSnapshot,
+  identityEnvelope,
+  syncPlatform,
+} from './client-snapshot-fixture';
 
 test(
   'catalog isolates clients, enforces write permissions, and invalidates cached reads',
@@ -43,20 +51,44 @@ test(
       replicaCatalog.get.bind(replicaCatalog),
     );
 
-    const token = (role: string, orgId: string | null, mode: 'self' | 'managed' | null) =>
-      new SignJWT({ roles: [role], orgId, mode })
+    const token = (
+      role: string,
+      orgId: string | null,
+      mode: 'self' | 'managed' | null,
+      userId = randomUUID(),
+      membershipRevision?: number,
+    ) =>
+      new SignJWT({ roles: [role], orgId, mode, membershipRevision })
         .setProtectedHeader({ alg: 'RS256' })
-        .setSubject(randomUUID())
+        .setSubject(userId)
         .setExpirationTime('5m')
         .sign(privateKey);
     const clientId = randomUUID();
     const otherClientId = randomUUID();
+    const managedId = randomUUID();
+    const platformId = randomUUID();
+    const dispatcherId = randomUUID();
+    const clientUserId = randomUUID();
+    const otherUserId = randomUUID();
+    const managedUserId = randomUUID();
+    await syncPlatform(app, platformId, 'platform_admin');
+    await syncPlatform(app, dispatcherId, 'dispatcher');
+    for (const [organizationId, memberId, mode] of [
+      [clientId, clientUserId, 'self'],
+      [otherClientId, otherUserId, 'self'],
+      [managedId, managedUserId, 'managed'],
+    ] as const) {
+      const access = clientAccess(clientPlan(organizationId, [], { mode }), [
+        clientMember(memberId),
+      ]);
+      await deliverSnapshot(app, identityEnvelope('ClientAccessSnapshot', access));
+    }
     const [admin, client, otherClient, managed, dispatcher] = await Promise.all([
-      token('platform_admin', null, null),
-      token('client_admin', clientId, 'self'),
-      token('client_admin', otherClientId, 'self'),
-      token('client_admin', clientId, 'managed'),
-      token('dispatcher', null, null),
+      token('platform_admin', null, null, platformId),
+      token('client_admin', clientId, 'self', clientUserId),
+      token('client_admin', otherClientId, 'self', otherUserId),
+      token('client_admin', managedId, 'managed', managedUserId),
+      token('dispatcher', null, null, dispatcherId),
     ]);
 
     const write = (method: 'POST' | 'PATCH', path: string, access: string, body: object) =>
@@ -103,6 +135,10 @@ test(
     assert.equal(denied.status, 403);
     assert.equal(((await denied.json()) as { code: string }).code, 'CATALOG_CUSTOM_NOT_ALLOWED');
     assert.equal((await write('POST', '/item-types', dispatcher, item)).status, 403);
+    const missing = await token('client_admin', clientId, 'self');
+    assert.equal((await write('POST', '/item-types', missing, item)).status, 403);
+    const stale = await token('client_admin', clientId, 'self', clientUserId, 0);
+    assert.equal((await write('POST', '/item-types', stale, item)).status, 401);
     assert.equal(
       (await write('POST', '/item-types', client, { ...item, clientId: otherClientId })).status,
       400,
@@ -164,6 +200,13 @@ test(
     assert.deepEqual(
       reseeded.find(({ id }) => id === breaker.id),
       { ...breaker, name: renamed.name, active: false },
+    );
+    await syncPlatform(app, platformId, 'platform_admin', 2, false);
+    await syncPlatform(app, platformId, 'platform_admin', 1);
+    assert.equal(
+      (await fetch(readUrl + '/categories', { headers: { authorization: 'Bearer ' + admin } }))
+        .status,
+      403,
     );
   },
 );

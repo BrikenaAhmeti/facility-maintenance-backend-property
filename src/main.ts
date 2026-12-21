@@ -4,8 +4,15 @@ import { NestFactory } from '@nestjs/core';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { AppModule } from './app-module';
-import { parsePort } from './environment';
+import {
+  AuditActions,
+  AuditAttemptGuard,
+  AuditExceptionFilter,
+  PropertyAccessGuard,
+} from './audit/audit-http';
+import { apiPrefix, parsePort } from './environment';
 import { metricsPath } from './shared/metrics';
+import { JwtGuard, RolesGuard } from './shared/auth-guards';
 import { SharedModule } from './shared/shared-module';
 
 export async function createApp(options: NestApplicationOptions = {}) {
@@ -15,7 +22,15 @@ export async function createApp(options: NestApplicationOptions = {}) {
     ...options,
   });
   SharedModule.configure(app, options);
-  app.setGlobalPrefix('api/v1', {
+  app.useGlobalGuards(
+    app.get(AuditAttemptGuard),
+    app.get(JwtGuard),
+    app.get(PropertyAccessGuard),
+    app.get(RolesGuard),
+  );
+  app.useGlobalInterceptors(app.get(AuditActions));
+  app.useGlobalFilters(app.get(AuditExceptionFilter));
+  app.setGlobalPrefix(apiPrefix, {
     exclude: [
       { path: 'health', method: RequestMethod.GET },
       { path: metricsPath, method: RequestMethod.GET },

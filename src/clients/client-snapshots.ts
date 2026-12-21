@@ -1,14 +1,27 @@
-import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { isDeepStrictEqual } from 'node:util';
 import { Database } from '../database/database';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
-import type { ClientAccessSnapshot, ClientPlanSnapshot } from './client-snapshot-data';
+import {
+  clientRoles,
+  platformRoles,
+  type ClientAccessSnapshot,
+  type ClientPlanSnapshot,
+  type PlatformAccessSnapshot,
+} from './client-snapshot-data';
 
 export type PlanChange = { eventId: string; occurredAt: Date };
 
 type ClientSnapshotRecord = {
   _id: string;
   access?: ClientAccessSnapshot;
+  platformAccess?: PlatformAccessSnapshot;
   plan?: ClientPlanSnapshot;
   layoutRevision?: number;
   pendingPlan?: PlanChange;
@@ -31,6 +44,32 @@ const accessDenied = () =>
     message: 'Active client membership is required',
   });
 
+const checkedRevision = Symbol('checked-access-revision');
+type AccessUser = AuthenticatedUser & { [checkedRevision]?: number };
+
+export const accessRevision = (user: AccessUser) => user[checkedRevision];
+
+const staleAccess = () =>
+  new UnauthorizedException({
+    code: 'CLIENT_ACCESS_STALE',
+    message: 'Request a new access token for the current membership',
+  });
+
+function checkRevision(user: AccessUser, revision: number) {
+  if (
+    [user.membershipRevision, accessRevision(user)].some(
+      (value) => value !== undefined && value !== revision,
+    )
+  ) {
+    throw staleAccess();
+  }
+}
+
+function assignedUnits(value: unknown) {
+  if (!Array.isArray(value) || !value.every((id): id is string => typeof id === 'string')) return;
+  return [...new Set(value.map((id) => id.toLowerCase()))].sort();
+}
+
 const layoutTerms = ({ subscriptionId, mode, segmentCode, sites, limits }: ClientPlanSnapshot) => ({
   subscriptionId,
   mode,
@@ -39,14 +78,20 @@ const layoutTerms = ({ subscriptionId, mode, segmentCode, sites, limits }: Clien
   limits,
 });
 
-export const requireMember = (
-  access: ClientAccessSnapshot | undefined,
-  user: AuthenticatedUser,
-) => {
+export const requireMember = (access: ClientAccessSnapshot | undefined, user: AccessUser) => {
   const member = access?.members.find(({ userId }) => userId === user.sub);
-  if (!access?.active || !inTerm(access) || !member?.active || !user.roles.includes(member.role)) {
+  if (!access?.active || access.orgId !== user.orgId || !inTerm(access) || !member?.active) {
     throw accessDenied();
   }
+  checkRevision(user, access.membershipRevision);
+  if (
+    user.roles.length !== 1 ||
+    user.roles[0] !== member.role ||
+    (user.mode !== undefined && user.mode !== access.mode) ||
+    (member.role === 'client_user' &&
+      !isDeepStrictEqual(assignedUnits(user.unitIds), assignedUnits(member.unitIds)))
+  )
+    throw staleAccess();
   return member;
 };
 
@@ -86,15 +131,81 @@ export class ClientSnapshots {
     return snapshots.findOne({ _id: clientId });
   }
 
+  async authorize(user: AccessUser): Promise<AccessUser> {
+    if (!isUUID(user.sub) || user.roles.length !== 1) throw accessDenied();
+    const [role] = user.roles;
+    if (platformRoles.some((candidate) => candidate === role)) {
+      if (user.orgId != null) throw accessDenied();
+      const access = (await this.read(`platform:${user.sub}`))?.platformAccess;
+      if (!access?.active) throw accessDenied();
+      checkRevision(user, access.membershipRevision);
+      if (access.role !== role) throw staleAccess();
+      return { ...user, orgId: null, mode: null, [checkedRevision]: access.membershipRevision };
+    }
+    if (
+      !clientRoles.some((candidate) => candidate === role) ||
+      typeof user.orgId !== 'string' ||
+      !isUUID(user.orgId)
+    )
+      throw accessDenied();
+    const access = (await this.read(user.orgId))?.access;
+    if (!access) throw accessDenied();
+    const member = requireMember(access, user);
+    return {
+      ...user,
+      mode: access.mode,
+      unitIds: member.unitIds,
+      [checkedRevision]: access.membershipRevision,
+    };
+  }
+
   async saveAccess(access: ClientAccessSnapshot) {
     const snapshots = await this.collection();
     const { orgId, membershipRevision } = access;
-    const current = await snapshots.findOne(
+    const current = await snapshots.findOneAndUpdate(
       { _id: orgId },
-      { projection: { 'access.membershipRevision': 1 } },
+      [
+        {
+          $set: {
+            access: {
+              $cond: [
+                { $lt: [{ $ifNull: ['$access.membershipRevision', -1] }, membershipRevision] },
+                { $literal: access },
+                '$access',
+              ],
+            },
+          },
+        },
+      ],
+      { upsert: true, projection: { 'access.membershipRevision': 1 }, returnDocument: 'before' },
     );
-    if ((current?.access?.membershipRevision ?? -1) >= membershipRevision) return;
-    await snapshots.updateOne({ _id: orgId }, { $set: { access } }, { upsert: true });
+    return (current?.access?.membershipRevision ?? -1) <= membershipRevision;
+  }
+
+  async savePlatformAccess({ userId, role, active, membershipRevision }: PlatformAccessSnapshot) {
+    const snapshots = await this.collection();
+    await snapshots.updateOne(
+      { _id: `platform:${userId}` },
+      [
+        {
+          $set: {
+            platformAccess: {
+              $cond: [
+                {
+                  $lt: [
+                    { $ifNull: ['$platformAccess.membershipRevision', -1] },
+                    membershipRevision,
+                  ],
+                },
+                { $literal: { userId, role, active, membershipRevision } },
+                '$platformAccess',
+              ],
+            },
+          },
+        },
+      ],
+      { upsert: true },
+    );
   }
 
   async savePlan(plan: ClientPlanSnapshot, pendingPlan: PlanChange) {

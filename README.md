@@ -34,9 +34,15 @@ archive decision.
 
 ## Paid locations
 
-Property consumes `ClientAccessSnapshot` and `ClientPlanSnapshot` v1 from Identity. For existing
-layouts, run `npm run events:replay` in Identity after the Property consumer has bound both
-events. Paid-site writes require matching access and plan revisions.
+Property consumes `ClientAccessSnapshot`, `ClientPlanSnapshot`, and `PlatformTeamMemberSnapshot`
+v1 from Identity. Run `npm run events:replay` in Identity once Property has bound these events to
+initialize access for existing clients and platform staff. Protected routes require an active
+local access snapshot. A bearer token with an older revision or different role, mode, or resident
+unit assignments must be refreshed. Paid-site writes require matching access and plan revisions.
+
+Client membership changes invalidate that client's layout cache and change the key used to read
+its catalog. Access checks use the latest revision Property has applied. An account or unit
+revocation takes effect in Property when its Identity event is applied.
 
 Property binds a legacy root when its normalized address and any recorded city identify one
 unclaimed paid site. The tree flags other roots as `ambiguous` or `unmatched`. Use
@@ -45,3 +51,12 @@ the saved address needs correction. New top-level nodes also accept a `siteRef` 
 
 `ItemSnapshot`, `NodeSnapshot`, and `LayoutUsageSnapshot` v1 carry the current layout and usage.
 Run `npm run events:replay` in Property to republish them, including nodes with no items.
+
+## Audit and OpenAPI
+
+Property queues `AuditRecorded` v1 for catalog, layout, coverage, asset, and QR actions and denied
+attempts. The audit contains IDs, action, outcome, time, correlation ID, and changed field names.
+It excludes QR values, addresses, and request field values.
+
+Run `npm ci` and `npm run docs:openapi` locally to regenerate [the OpenAPI document](docs/openapi.json)
+from the controllers and DTOs. The command needs no running services.

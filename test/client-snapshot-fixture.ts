@@ -5,6 +5,7 @@ import type {
   ClientPlanSnapshot,
   PaidSite,
 } from '../src/clients/client-snapshot-data';
+import { ClientSnapshots } from '../src/clients/client-snapshots';
 import { NodeWrites } from '../src/nodes/node-writes';
 import { clientSnapshotSubscriptions } from '../src/property-event-consumer';
 import type { EventEnvelope } from '../src/shared/event';
@@ -90,12 +91,31 @@ export const identityEnvelope = (type: string, data: unknown): EventEnvelope => 
 });
 
 export const deliverSnapshot = async (app: INestApplicationContext, event: EventEnvelope) => {
-  const subscription = clientSnapshotSubscriptions(app.get(NodeWrites)).find(
-    ({ type, version }) => type === event.type && version === event.version,
-  );
+  const subscription = clientSnapshotSubscriptions(
+    app.get(NodeWrites),
+    app.get(ClientSnapshots),
+  ).find(({ type, version }) => type === event.type && version === event.version);
   if (!subscription) throw new Error('Missing snapshot subscription');
   await subscription.handle(event);
 };
+
+export const syncPlatform = (
+  app: INestApplicationContext,
+  userId: string,
+  role: 'platform_admin' | 'dispatcher' | 'our_technician',
+  membershipRevision = 1,
+  active = true,
+) =>
+  deliverSnapshot(
+    app,
+    identityEnvelope('PlatformTeamMemberSnapshot', {
+      userId,
+      role,
+      orgId: null,
+      membershipRevision,
+      active,
+    }),
+  );
 
 export const syncClient = async (
   app: INestApplicationContext,

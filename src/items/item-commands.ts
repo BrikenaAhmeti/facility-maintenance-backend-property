@@ -117,7 +117,7 @@ export class CreateItemsHandler implements ICommandHandler<CreateItemsCommand> {
 
 type ItemChange = { type: 'rename'; name: string } | { type: 'archive' };
 
-export class UpdateItemCommand extends Command<ItemRecord | void> {
+export class UpdateItemCommand extends Command<ItemRecord> {
   constructor(
     readonly user: AuthenticatedUser,
     readonly id: string,
@@ -151,7 +151,7 @@ export class UpdateItemHandler implements ICommandHandler<UpdateItemCommand> {
       if (!current || (current.archivedAt && change.type === 'rename')) {
         throw new NotFoundException('Item not found');
       }
-      if (current.archivedAt) return;
+      if (current.archivedAt) return itemRecord(current);
 
       const location = (await this.inventory.read(node.clientId)).location(node._id.toHexString());
       if (location.archivedAt) throw new NotFoundException('Item not found');
@@ -176,7 +176,7 @@ export class UpdateItemHandler implements ICommandHandler<UpdateItemCommand> {
       );
       if (!result.matchedCount) throw new NotFoundException('Item not found');
       await this.events.publishPending(node.clientId);
-      if (!archived) return itemRecord(updated);
+      return itemRecord(updated);
     });
   }
 }

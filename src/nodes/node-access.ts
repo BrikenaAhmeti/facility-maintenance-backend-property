@@ -1,8 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
+import { clientRoles, platformRoles } from '../clients/client-snapshot-data';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
 
-const platformRoles = ['platform_admin', 'dispatcher', 'our_technician'] as const;
-const clientRoles = ['client_admin', 'client_user', 'client_technician'] as const;
 export const nodeReaders = [...platformRoles, ...clientRoles];
 export const nodeWriters = ['platform_admin', 'client_admin'] as const;
 

@@ -106,7 +106,7 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     return this.forClient(clientId, async (nodes) => {
       const node = await nodes.findOne({ _id: id, clientId }).lean();
       if (!node) throw new NotFoundException('Layout node not found');
-      if (ownClient) requireMember((await this.snapshots.read(ownClient))?.access, user);
+      await this.snapshots.authorize(user);
       return write(nodes, node);
     });
   }
@@ -120,6 +120,7 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     const { clientId } = fields;
     const state = await this.snapshots.read(clientId);
     if (writeNodeScope(user)) requireMember(state?.access, user);
+    else await this.snapshots.authorize(user);
     const plan = requirePaidPlan(state ?? {});
     const current = await this.inventory.read(clientId);
     const node = { ...fields, ...clearedSite, _id: new Types.ObjectId() };
@@ -188,7 +189,9 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   syncAccess(access: ClientAccessSnapshot) {
-    return this.withLease(access.orgId, () => this.snapshots.saveAccess(access));
+    return this.withLease(access.orgId, async () => {
+      if (await this.snapshots.saveAccess(access)) await this.trees.invalidate(access.orgId);
+    });
   }
 
   syncPlan(plan: ClientPlanSnapshot, change: PlanChange) {
@@ -294,7 +297,7 @@ export class NodeWrites implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async withLease<T>(clientId: string, write: () => Promise<T>) {
+  async withLease<T>(clientId: string, write: () => Promise<T>) {
     const connection = await this.database.connect();
     const leases = connection.getClient().db().collection<LayoutLease>('layout_node_leases');
     const owner = randomUUID();

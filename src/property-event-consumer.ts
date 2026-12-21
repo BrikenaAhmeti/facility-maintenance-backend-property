@@ -1,5 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { isAccessSnapshot, isPlanSnapshot } from './clients/client-snapshot-data';
+import {
+  isAccessSnapshot,
+  isPlanSnapshot,
+  isPlatformAccessSnapshot,
+} from './clients/client-snapshot-data';
+import { ClientSnapshots } from './clients/client-snapshots';
 import { NodeWrites } from './nodes/node-writes';
 import { eventService, InvalidEventError } from './shared/event';
 import { EventConsumer } from './shared/event-consumer';
@@ -9,7 +14,10 @@ import { RedisClient } from './shared/redis-client';
 import { workOrderProtectionSubscription } from './work-orders/work-order-protection-consumer';
 import { WorkOrderProtections } from './work-orders/work-order-protections';
 
-export const clientSnapshotSubscriptions = (writes: NodeWrites): EventSubscription[] => [
+export const clientSnapshotSubscriptions = (
+  writes: NodeWrites,
+  snapshots: ClientSnapshots,
+): EventSubscription[] => [
   {
     type: 'ClientAccessSnapshot',
     version: 1,
@@ -18,6 +26,16 @@ export const clientSnapshotSubscriptions = (writes: NodeWrites): EventSubscripti
         throw new InvalidEventError('Invalid ClientAccessSnapshot v1');
       }
       await writes.syncAccess(data);
+    },
+  },
+  {
+    type: 'PlatformTeamMemberSnapshot',
+    version: 1,
+    async handle({ producer, data }) {
+      if (producer !== 'identity' || !isPlatformAccessSnapshot(data)) {
+        throw new InvalidEventError('Invalid PlatformTeamMemberSnapshot v1');
+      }
+      await snapshots.savePlatformAccess(data);
     },
   },
   {
@@ -42,11 +60,12 @@ export class PropertyEventConsumer extends EventConsumer {
     @Inject(eventService) service: string,
     protections: WorkOrderProtections,
     writes: NodeWrites,
+    snapshots: ClientSnapshots,
   ) {
     super(rabbitMq, redis, service);
     this.subscriptions = [
       workOrderProtectionSubscription(protections),
-      ...clientSnapshotSubscriptions(writes),
+      ...clientSnapshotSubscriptions(writes, snapshots),
     ];
   }
 }

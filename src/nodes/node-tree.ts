@@ -17,7 +17,7 @@ export type NodeDetail = Omit<TreeNode, 'children'> & {
 
 const treeNamespace = (clientId: string) => 'property:nodes:' + encodeURIComponent(clientId);
 
-const buildTree = (records: NodeRecord[], plan?: ClientPlanSnapshot): TreeNode[] => {
+export const buildTree = (records: NodeRecord[], plan?: ClientPlanSnapshot): TreeNode[] => {
   const byId = new Map(records.map((record) => [record.id, record]));
   const sites = siteMap(plan);
   const childrenByParent = new Map<string | null, NodeRecord[]>();
@@ -82,7 +82,11 @@ export class NodeTrees {
     return readCached(
       this.redis,
       treeNamespace(clientId),
-      ['tree-v2', state?.layoutRevision?.toString() ?? null],
+      [
+        'tree-v3',
+        state?.layoutRevision?.toString() ?? null,
+        state?.access?.membershipRevision.toString() ?? null,
+      ],
       loadTree,
     );
   }

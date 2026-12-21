@@ -24,7 +24,13 @@ import type { NodeRecord } from '../src/nodes/node-model';
 import type { EventEnvelope, NewEvent } from '../src/shared/event';
 import { EventPublisher } from '../src/shared/event-publisher';
 import { replayEvents } from '../src/shared/event-replay';
-import { clientMember, clientPlan, paidSite, syncClient } from './client-snapshot-fixture';
+import {
+  clientMember,
+  clientPlan,
+  paidSite,
+  syncClient,
+  syncPlatform,
+} from './client-snapshot-fixture';
 
 test(
   'items continue batch numbering, respect layout access, and publish and replay their state',
@@ -52,11 +58,12 @@ test(
     await seedCatalog(app.get(CatalogModels), app.get(CatalogCache));
 
     const published: EventEnvelope[] = [];
+    const audits: EventEnvelope[] = [];
     let brokerUnavailable = false;
     let failedEvent: NewEvent | undefined;
     const publish = async <T>(event: NewEvent<T>) => {
       if (brokerUnavailable) {
-        failedEvent = event;
+        if (event.type !== 'AuditRecorded') failedEvent = event;
         throw new Error('Broker unavailable');
       }
       const envelope = {
@@ -65,7 +72,7 @@ test(
         occurredAt: event.occurredAt ?? new Date().toISOString(),
         producer: 'property',
       };
-      published.push(envelope);
+      (event.type === 'AuditRecorded' ? audits : published).push(envelope);
       return envelope;
     };
     context.mock.method(app.get(EventPublisher), 'publish', publish);
@@ -81,6 +88,8 @@ test(
     const plan = clientPlan(clientId, [paidSite('12 Main Street')]);
     await syncClient(app, plan, [admin, restrictedMember]);
     await syncClient(app, clientPlan(otherClientId, []), [outsiderMember]);
+    const platformId = randomUUID();
+    await syncPlatform(app, platformId, 'platform_admin');
 
     const token = (
       role: string,
@@ -95,7 +104,7 @@ test(
         .setExpirationTime('5m')
         .sign(privateKey);
     const [platform, self, managed, outsider, restricted] = await Promise.all([
-      token('platform_admin', null, null),
+      token('platform_admin', null, null, [], platformId),
       token('client_admin', clientId, 'self', [], admin.userId),
       token('client_admin', clientId, 'managed', [], admin.userId),
       token('client_admin', otherClientId, 'self', [], outsiderMember.userId),
@@ -121,8 +130,8 @@ test(
       assert.equal(response.status, status, JSON.stringify(data));
       return data as T;
     };
-    const createNode = async (body: object) =>
-      json<NodeRecord>(await request('POST', '/nodes', managed, body), 201);
+    const createNode = async (body: object, access = managed) =>
+      json<NodeRecord>(await request('POST', '/nodes', access, body), 201);
     const makeType = async (access: string, en: string, sq: string) =>
       json<ItemTypeRecord>(
         await request('POST', '/catalog/item-types', access, {
@@ -134,15 +143,26 @@ test(
     const socket = await makeType(platform, 'Socket', 'Prizë');
     const sensor = await makeType(self, 'Sensor', 'Sensor');
     const otherType = await makeType(outsider, 'Other sensor', 'Sensor tjetër');
-    const root = await createNode({
-      type: 'building',
-      name: 'Main building',
-      address: '12 Main Street',
-      covered: true,
-    });
-    const unit = await createNode({ type: 'unit', name: 'Unit 1', parentId: root.id });
-    const room = await createNode({ type: 'room', name: 'Study', parentId: unit.id });
-    await syncClient(app, { ...plan, membershipRevision: 2 }, [
+    const root = await createNode(
+      {
+        type: 'building',
+        name: 'Main building',
+        address: '12 Main Street',
+        covered: true,
+      },
+      self,
+    );
+    const unit = await createNode({ type: 'unit', name: 'Unit 1', parentId: root.id }, self);
+    const room = await createNode({ type: 'room', name: 'Study', parentId: unit.id }, self);
+    const custom = await json<ItemRecord[]>(
+      await request('POST', '/nodes/' + root.id + '/items', self, {
+        itemTypeId: sensor.id,
+        quantity: 1,
+      }),
+      201,
+    );
+    assert.equal(custom[0].name, 'Sensor 1');
+    await syncClient(app, { ...plan, mode: 'managed', membershipRevision: 2 }, [
       admin,
       restrictedMember,
       clientMember(assignedId, 'client_user', [unit.id]),
@@ -162,7 +182,8 @@ test(
     }
     const forbidden = await json<{ code: string }>(await createItems(sensor.id, 1), 403);
     assert.equal(forbidden.code, 'CATALOG_CUSTOM_NOT_ALLOWED');
-    assert.equal((await createItems(otherType.id, 1, self)).status, 404);
+    assert.equal((await createItems(otherType.id, 1)).status, 404);
+    assert.equal((await createItems(sensor.id, 1, self)).status, 401);
     assert.equal((await createItems(socket.id, 1, assigned)).status, 403);
 
     const [first, secondItem] = await json<ItemRecord[]>(await createItems(socket.id, 2), 201);
@@ -224,8 +245,6 @@ test(
 
     const next = await json<ItemRecord[]>(await createItems(socket.id, 1, managed, second), 201);
     assert.equal(next[0].name, 'Socket 3');
-    const custom = await json<ItemRecord[]>(await createItems(sensor.id, 1, self), 201);
-    assert.equal(custom[0].name, 'Sensor 1');
 
     const items = await app.get(ItemModel).get();
     const db = (await app.get(Database).connect()).getClient().db();
@@ -293,6 +312,23 @@ test(
       true,
     );
     assert.equal(changed.items.find(({ itemId }) => itemId === first.id)?.effectiveCovered, false);
+
+    const qrAudit = () =>
+      audits.find(({ data }) => {
+        const record = data as { action: string; outcome: string; target: { id: string } };
+        return (
+          record.action === 'asset.read_qr' &&
+          record.outcome === 'succeeded' &&
+          record.target.id === first.id
+        );
+      });
+    for (let attempt = 0; attempt < 80 && !qrAudit(); attempt += 1) await setTimeout(50);
+    const event = qrAudit();
+    assert.ok(event);
+    assert.equal(event.version, 1);
+    assert.equal((event.data as { actor: string; clientId: string }).actor, assignedId);
+    assert.equal((event.data as { actor: string; clientId: string }).clientId, clientId);
+    assert.ok(audits.every(({ data }) => !JSON.stringify(data).includes(first.qrCode)));
 
     const replay = await NestFactory.createApplicationContext(ReplayModule, {
       abortOnError: false,

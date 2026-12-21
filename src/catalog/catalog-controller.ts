@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { Audited } from '../audit/audit-http';
+import { nodeReaders } from '../nodes/node-access';
 import { CurrentUser, Roles, type AuthenticatedUser } from '../shared/auth-decorators';
 import { CreateItemTypeCommand, UpdateItemTypeCommand } from './catalog-commands';
 import {
@@ -8,8 +10,9 @@ import {
   ListItemTypesDto,
   UpdateItemTypeDto,
 } from './catalog-dto';
-import { ListCategoriesQuery, ListItemTypesQuery, clientIdFrom } from './catalog-queries';
+import { ListCategoriesQuery, ListItemTypesQuery } from './catalog-queries';
 
+@Roles(...nodeReaders)
 @Controller('catalog')
 export class CatalogController {
   constructor(
@@ -18,18 +21,21 @@ export class CatalogController {
   ) {}
 
   @Get('categories')
+  @Audited('catalog.read_categories', 'category')
   @Header('Cache-Control', 'no-store')
   categories() {
     return this.queries.execute(new ListCategoriesQuery());
   }
 
   @Get('item-types')
+  @Audited('catalog.read_item_types', 'item_type')
   @Header('Cache-Control', 'no-store')
   itemTypes(@CurrentUser() user: AuthenticatedUser, @Query() { category }: ListItemTypesDto) {
-    return this.queries.execute(new ListItemTypesQuery(clientIdFrom(user), category));
+    return this.queries.execute(new ListItemTypesQuery(user, category));
   }
 
   @Post('item-types')
+  @Audited('catalog.create_item_type', 'item_type', ['name', 'category'])
   @Roles('platform_admin', 'client_admin')
   @Header('Cache-Control', 'no-store')
   create(@CurrentUser() user: AuthenticatedUser, @Body() input: CreateItemTypeDto) {
@@ -37,6 +43,7 @@ export class CatalogController {
   }
 
   @Patch('item-types/:id')
+  @Audited('catalog.update_item_type', 'item_type', ['name', 'active'])
   @Roles('platform_admin')
   @Header('Cache-Control', 'no-store')
   update(

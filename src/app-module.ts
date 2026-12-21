@@ -1,4 +1,11 @@
 import { Module } from '@nestjs/common';
+import {
+  AuditActions,
+  AuditAttemptGuard,
+  AuditExceptionFilter,
+  PropertyAccessGuard,
+} from './audit/audit-http';
+import { PropertyAudit } from './audit/property-audit';
 import { CatalogCache } from './catalog/catalog-cache';
 import { CreateItemTypeHandler, UpdateItemTypeHandler } from './catalog/catalog-commands';
 import { CatalogController } from './catalog/catalog-controller';
@@ -34,6 +41,11 @@ import { WorkOrderProtections } from './work-orders/work-order-protections';
   controllers: [HealthController, CatalogController, NodeController, ItemController],
   providers: [
     Database,
+    PropertyAudit,
+    AuditActions,
+    AuditAttemptGuard,
+    AuditExceptionFilter,
+    PropertyAccessGuard,
     WorkOrderProtections,
     PropertyEventConsumer,
     ClientSnapshots,

@@ -1,4 +1,5 @@
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
+import { accessRevision } from '../clients/client-snapshots';
 import type { AuthenticatedUser } from '../shared/auth-decorators';
 import { CatalogCache } from './catalog-cache';
 import {
@@ -33,7 +34,7 @@ export class ListCategoriesHandler implements IQueryHandler<ListCategoriesQuery>
 
 export class ListItemTypesQuery extends Query<ItemTypeRecord[]> {
   constructor(
-    readonly clientId: string | null,
+    readonly user: AuthenticatedUser,
     readonly category?: string,
   ) {
     super();
@@ -47,8 +48,10 @@ export class ListItemTypesHandler implements IQueryHandler<ListItemTypesQuery> {
     private readonly cache: CatalogCache,
   ) {}
 
-  execute({ clientId, category }: ListItemTypesQuery) {
-    return this.cache.read(['item-types', clientId, category ?? null], async () => {
+  execute({ user, category }: ListItemTypesQuery) {
+    const clientId = clientIdFrom(user);
+    const revision = clientId ? (accessRevision(user)?.toString() ?? null) : null;
+    return this.cache.read(['item-types-v2', clientId, category ?? null, revision], async () => {
       const { itemTypes } = await this.catalog.get();
       const rows = await itemTypes
         .find({

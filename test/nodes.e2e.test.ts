@@ -12,7 +12,13 @@ import type { NodeDetail, TreeNode } from '../src/nodes/node-tree';
 import type { EventEnvelope, NewEvent } from '../src/shared/event';
 import { EventPublisher } from '../src/shared/event-publisher';
 import { WorkOrderProtections } from '../src/work-orders/work-order-protections';
-import { clientMember, clientPlan, paidSite, syncClient } from './client-snapshot-fixture';
+import {
+  clientMember,
+  clientPlan,
+  paidSite,
+  syncClient,
+  syncPlatform,
+} from './client-snapshot-fixture';
 
 test(
   'layout nodes protect units, invalidate cached trees, and publish subtree changes',
@@ -40,10 +46,11 @@ test(
     context.after(() => replica.close());
 
     const published: EventEnvelope[] = [];
+    const audits: EventEnvelope[] = [];
     let brokerUnavailable = false;
     let attempted: NewEvent | undefined;
     const publish = async <T>(event: NewEvent<T>) => {
-      attempted = event;
+      if (event.type !== 'AuditRecorded') attempted = event;
       if (brokerUnavailable) throw new Error('Broker unavailable');
       const envelope = {
         ...event,
@@ -51,7 +58,7 @@ test(
         occurredAt: event.occurredAt ?? new Date().toISOString(),
         producer: 'property',
       };
-      published.push(envelope);
+      (event.type === 'AuditRecorded' ? audits : published).push(envelope);
       return envelope;
     };
     context.mock.method(app.get(EventPublisher), 'publish', publish);
@@ -64,6 +71,7 @@ test(
     const loadTree = context.mock.method(model, 'get', model.get.bind(model));
 
     const admin = clientMember(randomUUID());
+    const platformId = randomUUID();
     const residentId = randomUUID();
     const plan = clientPlan(clientId, [
       paidSite('10 Main Street'),
@@ -73,6 +81,7 @@ test(
     ]);
     await syncClient(app, plan, [admin]);
     await syncClient(app, clientPlan(otherClientId, [paidSite('10 Main Street')]), []);
+    await syncPlatform(app, platformId, 'platform_admin');
 
     const token = (
       role: string,
@@ -86,7 +95,7 @@ test(
         .setExpirationTime('5m')
         .sign(privateKey);
     const [platform, client] = await Promise.all([
-      token('platform_admin', null),
+      token('platform_admin', null, [], platformId),
       token('client_admin', clientId, [], admin.userId),
     ]);
 
@@ -171,7 +180,7 @@ test(
     ]);
     const member = await token('client_user', clientId, [firstUnit.id], residentId);
     const memberTree = await tree(member);
-    assert.equal(loadTree.mock.callCount(), readCalls);
+    assert.equal(loadTree.mock.callCount(), readCalls + 1);
     assert.deepEqual(
       memberTree[0].children[0].children.map(({ id }) => id),
       [commonArea.id, firstUnit.id],
@@ -187,7 +196,7 @@ test(
     const newArea = await create({ parentId: floor.id, type: 'area', name: 'Storage' });
     const refreshed = await tree(member);
     assert.ok(refreshed[0].children[0].children.some(({ id }) => id === newArea.id));
-    assert.equal(loadTree.mock.callCount(), readCalls + 1);
+    assert.equal(loadTree.mock.callCount(), readCalls + 2);
     await update(firstUnit.id, { covered: null });
     const inherited = await json<NodeDetail>(await read('/' + firstRoom.id, member), 200);
     assert.equal(inherited.effectiveCovered, true);
@@ -354,5 +363,35 @@ test(
       const parent = (await tree(client)).find(({ id }) => id === moved.parentId);
       assert.ok(parent?.children.some(({ id }) => id === moved.id));
     });
+
+    const samples = [
+      ['layout.create', 'succeeded'],
+      ['layout.read', 'succeeded'],
+      ['layout.update', 'succeeded'],
+      ['layout.archive', 'succeeded'],
+      ['layout.move', 'succeeded'],
+      ['layout.move', 'denied'],
+      ['layout.change_coverage', 'succeeded'],
+      ['layout.create', 'denied'],
+    ];
+    const hasAudit = (action: string, outcome: string) =>
+      audits.some(({ version, data }) => {
+        const row = data as { action: string; outcome: string; clientId: string };
+        return (
+          version === 1 &&
+          row.clientId === clientId &&
+          row.action === action &&
+          row.outcome === outcome
+        );
+      });
+    for (
+      let attempt = 0;
+      attempt < 80 && !samples.every(([action, outcome]) => hasAudit(action, outcome));
+      attempt += 1
+    ) {
+      await setTimeout(50);
+    }
+    for (const [action, outcome] of samples)
+      assert.ok(hasAudit(action, outcome), `${action} ${outcome} audit is missing`);
   },
 );

@@ -1,0 +1,1163 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "HealthController.getHealth",
+        "parameters": [],
+        "responses": {
+          "200": { "description": "" },
+          "503": {
+            "description": "MongoDB or Redis health check failed.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Health"]
+      }
+    },
+    "/api/v1/catalog/categories": {
+      "get": {
+        "operationId": "CatalogController.categories",
+        "parameters": [],
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Catalog"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ]
+      }
+    },
+    "/api/v1/catalog/item-types": {
+      "get": {
+        "operationId": "CatalogController.itemTypes",
+        "parameters": [
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": { "maxLength": 64, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Catalog"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ]
+      },
+      "post": {
+        "operationId": "CatalogController.create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateItemTypeDto" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Catalog"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"],
+        "description": "Platform administrators create global types. Active client administrators can create custom types for their own self-managed organization."
+      }
+    },
+    "/api/v1/catalog/item-types/{id}": {
+      "patch": {
+        "operationId": "CatalogController.update",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateItemTypeDto" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Catalog"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin"]
+      }
+    },
+    "/api/v1/nodes": {
+      "post": {
+        "operationId": "NodeController.create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateNodeDto" },
+              "example": {
+                "clientId": "5ee04377-d318-4671-9ecb-053393f4f78f",
+                "type": "building",
+                "name": "Main building",
+                "address": "10 Main Street",
+                "city": "Prishtina",
+                "siteRef": "2a218d30-aa1d-4a0f-9996-336a62da736f",
+                "covered": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "" },
+          "400": {
+            "description": "Invalid layout node.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HttpError" },
+                "example": {
+                  "statusCode": 400,
+                  "error": "Bad Request",
+                  "message": "Bad Request",
+                  "details": ["name must be longer than or equal to 1 characters"],
+                  "path": "/api/v1/nodes",
+                  "timestamp": "2026-05-19T10:30:00.000Z",
+                  "correlationId": "layout-validation-example"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      },
+      "get": {
+        "operationId": "NodeController.list",
+        "parameters": [
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": { "minLength": 1, "maxLength": 128, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nested layout with effective coverage, paid-site binding, and the nearest unit.",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "type": "object" } },
+                "example": [
+                  {
+                    "clientId": "5ee04377-d318-4671-9ecb-053393f4f78f",
+                    "ancestors": [],
+                    "parentId": null,
+                    "address": "10 Main Street",
+                    "siteRef": "2a218d30-aa1d-4a0f-9996-336a62da736f",
+                    "city": "Prishtina",
+                    "siteBinding": "bound",
+                    "isUnit": false,
+                    "covered": true,
+                    "archivedAt": null,
+                    "type": "building",
+                    "name": "Main building",
+                    "id": "507f191e810c19729de860e1",
+                    "effectiveCovered": true,
+                    "unitId": null,
+                    "children": [
+                      {
+                        "clientId": "5ee04377-d318-4671-9ecb-053393f4f78f",
+                        "ancestors": ["507f191e810c19729de860e1"],
+                        "parentId": "507f191e810c19729de860e1",
+                        "address": null,
+                        "siteRef": "2a218d30-aa1d-4a0f-9996-336a62da736f",
+                        "city": "Prishtina",
+                        "siteBinding": null,
+                        "isUnit": false,
+                        "covered": null,
+                        "archivedAt": null,
+                        "id": "507f191e810c19729de860e2",
+                        "type": "floor",
+                        "name": "Ground floor",
+                        "effectiveCovered": true,
+                        "unitId": null,
+                        "children": [
+                          {
+                            "clientId": "5ee04377-d318-4671-9ecb-053393f4f78f",
+                            "ancestors": ["507f191e810c19729de860e1", "507f191e810c19729de860e2"],
+                            "parentId": "507f191e810c19729de860e2",
+                            "address": null,
+                            "siteRef": "2a218d30-aa1d-4a0f-9996-336a62da736f",
+                            "city": "Prishtina",
+                            "siteBinding": null,
+                            "isUnit": false,
+                            "covered": null,
+                            "archivedAt": null,
+                            "id": "507f191e810c19729de860e3",
+                            "type": "area",
+                            "name": "Shared stairwell",
+                            "effectiveCovered": true,
+                            "unitId": null,
+                            "children": []
+                          },
+                          {
+                            "clientId": "5ee04377-d318-4671-9ecb-053393f4f78f",
+                            "ancestors": ["507f191e810c19729de860e1", "507f191e810c19729de860e2"],
+                            "parentId": "507f191e810c19729de860e2",
+                            "address": null,
+                            "siteRef": "2a218d30-aa1d-4a0f-9996-336a62da736f",
+                            "city": "Prishtina",
+                            "siteBinding": null,
+                            "isUnit": true,
+                            "covered": null,
+                            "archivedAt": null,
+                            "id": "507f191e810c19729de860e4",
+                            "type": "unit",
+                            "name": "Unit 1",
+                            "effectiveCovered": true,
+                            "unitId": "507f191e810c19729de860e4",
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ],
+        "description": "Platform staff choose a client. Client members read their own layout. Residents see shared spaces and their assigned units."
+      }
+    },
+    "/api/v1/nodes/{id}": {
+      "patch": {
+        "operationId": "NodeController.update",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateNodeDto" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      },
+      "delete": {
+        "operationId": "NodeController.archive",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "The node or a descendant protects an open work order (NODE_HAS_OPEN_WORK_ORDERS).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      },
+      "get": {
+        "operationId": "NodeController.get",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/move": {
+      "patch": {
+        "operationId": "NodeController.move",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/MoveNodeDto" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "422": {
+            "description": "The requested parent would create a cycle (NODE_MOVE_CYCLE).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      }
+    },
+    "/api/v1/nodes/{id}/coverage": {
+      "patch": {
+        "operationId": "NodeController.coverage",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/NodeCoverageDto" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      }
+    },
+    "/api/v1/nodes/{id}/unit": {
+      "patch": {
+        "operationId": "NodeController.unit",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/NodeUnitDto" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Node"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      }
+    },
+    "/api/v1/nodes/{id}/items": {
+      "post": {
+        "operationId": "ItemController.create",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateItemsDto" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Item"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      },
+      "get": {
+        "operationId": "ItemController.list",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Item"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ]
+      }
+    },
+    "/api/v1/items/{id}": {
+      "patch": {
+        "operationId": "ItemController.rename",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RenameItemDto" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Item"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      },
+      "delete": {
+        "operationId": "ItemController.remove",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "409": {
+            "description": "A name, layout lock, protected work order, or plan limit blocks this write.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "503": {
+            "description": "A required projection or pending layout change is unavailable.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Item"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": ["platform_admin", "client_admin"]
+      }
+    },
+    "/api/v1/items/by-qr/{code}": {
+      "get": {
+        "operationId": "ItemController.byCode",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": { "minLength": 1, "maxLength": 128, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "" },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Item"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ]
+      }
+    },
+    "/api/v1/items/{id}/qr": {
+      "get": {
+        "operationId": "ItemController.qr",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized item QR image.",
+            "content": { "image/svg+xml": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "400": {
+            "description": "Invalid input or unknown field.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or stale access token.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "403": {
+            "description": "Inactive membership, insufficient role, or scope restriction.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable in the current scope.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/HttpError" } }
+            }
+          }
+        },
+        "tags": ["Item"],
+        "security": [{ "accessToken": [] }],
+        "x-roles": [
+          "platform_admin",
+          "dispatcher",
+          "our_technician",
+          "client_admin",
+          "client_user",
+          "client_technician"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "MetricsController.getMetrics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Prometheus metrics.",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          }
+        },
+        "tags": ["Metrics"]
+      }
+    }
+  },
+  "info": {
+    "title": "Facility Maintenance Property API",
+    "description": "Protected operations require a current local Identity access snapshot. Client roles are tenant-scoped and resident reads are unit-scoped.",
+    "version": "1.0.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": { "accessToken": { "scheme": "bearer", "bearerFormat": "JWT" } },
+    "schemas": {
+      "LocalizedNameDto": {
+        "type": "object",
+        "properties": {
+          "en": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "sq": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "required": ["en", "sq"]
+      },
+      "CreateItemTypeDto": {
+        "type": "object",
+        "properties": {
+          "category": { "type": "string", "maxLength": 64 },
+          "name": { "$ref": "#/components/schemas/LocalizedNameDto" }
+        },
+        "required": ["category", "name"]
+      },
+      "UpdateItemTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": { "$ref": "#/components/schemas/LocalizedNameDto" },
+          "active": { "type": "boolean" }
+        }
+      },
+      "CreateNodeDto": {
+        "type": "object",
+        "properties": {
+          "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "parentId": { "type": "string", "nullable": true },
+          "type": {
+            "type": "string",
+            "enum": ["location", "building", "floor", "room", "area", "unit"]
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "address": { "type": "string", "nullable": true, "minLength": 1, "maxLength": 500 },
+          "isUnit": { "type": "boolean" },
+          "covered": { "type": "boolean", "nullable": true },
+          "siteRef": { "type": "string", "format": "uuid" },
+          "city": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "required": ["type", "name"]
+      },
+      "UpdateNodeDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["location", "building", "floor", "room", "area", "unit"]
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "archivedAt": { "type": "string", "nullable": true },
+          "address": { "type": "string", "nullable": true, "minLength": 1, "maxLength": 500 },
+          "isUnit": { "type": "boolean" },
+          "covered": { "type": "boolean", "nullable": true },
+          "siteRef": { "type": "string", "format": "uuid" },
+          "city": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      },
+      "MoveNodeDto": {
+        "type": "object",
+        "properties": {
+          "parentId": { "type": "string", "nullable": true },
+          "siteRef": { "type": "string", "format": "uuid" },
+          "city": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "required": ["parentId"]
+      },
+      "NodeCoverageDto": {
+        "type": "object",
+        "properties": { "covered": { "type": "boolean", "nullable": true } },
+        "required": ["covered"]
+      },
+      "NodeUnitDto": {
+        "type": "object",
+        "properties": { "isUnit": { "type": "boolean" } },
+        "required": ["isUnit"]
+      },
+      "CreateItemsDto": {
+        "type": "object",
+        "properties": {
+          "itemTypeId": { "type": "string" },
+          "quantity": { "type": "number", "minimum": 1, "maximum": 50 }
+        },
+        "required": ["itemTypeId", "quantity"]
+      },
+      "RenameItemDto": {
+        "type": "object",
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 160 } },
+        "required": ["name"]
+      },
+      "HttpError": {
+        "type": "object",
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "details",
+          "path",
+          "timestamp",
+          "correlationId"
+        ],
+        "properties": {
+          "statusCode": { "type": "integer" },
+          "code": { "type": "string" },
+          "error": { "type": "string" },
+          "message": { "type": "string" },
+          "details": {
+            "nullable": true,
+            "description": "Additional error information or validation messages."
+          },
+          "path": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "correlationId": { "type": "string" }
+        }
+      }
+    }
+  }
+}
