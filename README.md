@@ -1,4 +1,29 @@
-# Property work-order protection
+# Facility Maintenance Property
+
+Property owns the layout tree, paid locations, coverage, catalog, assets and QR reads.
+It stores property data in MongoDB and caches scoped reads in Redis.
+
+## Local development
+
+Use Node 26.13.1 and run `npm ci`. Copy `.env.example` to `.env`. Set the local
+MongoDB, Redis, RabbitMQ and JWT public key values. Use the
+[parent stack](https://github.com/BrikenaAhmeti/facility-maintenance-backend) to start
+those dependencies alongside Identity and Maintenance.
+
+```sh
+npm run seed
+npm run start
+```
+
+Health is at `http://localhost:3002/health`. After the consumers are ready, replay
+Identity for memberships and plans, replay Property for layouts and usage, and replay
+Maintenance for ticket protection.
+
+Run `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` before sharing
+changes. Run `E2E_USE_SERVICES=true npm run test:e2e` against disposable services.
+See the [demo](docs/demo.md) and [presentation notes](docs/presentation.md).
+
+## Work-order protection
 
 Property consumes `WorkOrderProtectionChanged` v1 from Maintenance. It keeps the latest revision
 per ticket in MongoDB, including confirmed or cancelled tickets whose protection has cleared.
